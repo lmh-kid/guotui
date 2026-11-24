@@ -56,6 +56,7 @@ interface Order {
   store_name: string;
   factory_id: string | null;
   buyer_remark: string;
+  is_first_order?: boolean;
 }
 
 interface Billing {
@@ -431,6 +432,14 @@ export default function OrdersPage() {
                                   <Badge variant="outline" className="text-xs font-normal">
                                     {platformNames[order.platform] || order.platform_desc || order.platform}
                                   </Badge>
+                                  {order.is_first_order && (
+                                    <Badge
+                                      className="text-xs font-normal bg-indigo-50 text-indigo-600 border border-indigo-200 hover:bg-indigo-50"
+                                      title="该商品在此店铺的首次出单"
+                                    >
+                                      首单
+                                    </Badge>
+                                  )}
                                   <span className="text-xs text-gray-400 font-mono">{order.order_no}</span>
                                 </div>
                                 <p className="text-sm font-medium text-gray-900 truncate" title={order.product_name}>
