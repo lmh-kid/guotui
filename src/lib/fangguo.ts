@@ -127,6 +127,7 @@ export interface FangguoOrderItem {
   shopMappingSku: string; // 解码后的商户编码
   outerIid: string; // 原商家编码（SKU 货号，如 2816041310048-ln1）
   originalGoodsId: string | null; // 平台商品 ID（用于商品库匹配商品货号 productSn）
+  productSn?: string | null; // 商品货号（图号+型号，如 28161102A002），商品库匹配用
   materialCode: string | null;
   colorCode: string | null;
   modelCode: string | null;
