@@ -97,8 +97,13 @@ export async function POST(
       }
     }
 
-    // 5. 取消推送后立即回查方果最新状态（最多 3 次 × 3 秒），以方果返回为准写入缓存
-    if (!(await refreshLiveOrder(tid, 1))) patchLiveOrderStatus(tid, 1);
+    // 5. 先改写缓存（前端立刻看到回到「待推送」，不用等方果）
+    //    再后台异步回查方果真实状态（最多 3 次 × 3 秒），拿到后以方果返回为准覆盖缓存
+    if (patchLiveOrderStatus(tid, 1)) {
+      void refreshLiveOrder(tid, 1).catch(() => {});
+    } else {
+      await refreshLiveOrder(tid, 1);
+    }
 
     return NextResponse.json({
       success: true,

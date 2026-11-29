@@ -107,12 +107,11 @@ export async function POST(req: NextRequest) {
     // 6. 记录推单（日结算依据）
     const recorded = await recordPushes(user.id, pushable);
 
-    // 批量推单后并发回查方果最新状态（最多 3 次 × 3 秒），以方果返回为准写入缓存；
-    // 未在窗口内确认的用乐观值兜底，避免列表停在「待推送」
-    await Promise.allSettled(
-      pushable.slice(0, 50).map(async (tid) => {
-        if (!(await refreshLiveOrder(tid, 3))) patchLiveOrderStatus(tid, 3);
-      })
+    // 批量：先改写全部缓存（前端立刻看到「已推送」，不用等方果），
+    // 再后台并发回查方果真实状态（最多 3 次 × 3 秒），拿到后以方果返回为准覆盖缓存
+    for (const tid of pushable) patchLiveOrderStatus(tid, 3);
+    void Promise.allSettled(
+      pushable.slice(0, 50).map((tid) => refreshLiveOrder(tid, 3))
     );
 
     const newBilling = await getPushBillingStats(user.id);

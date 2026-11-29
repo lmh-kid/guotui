@@ -96,9 +96,14 @@ export async function POST(
     // 6. 记录推单（日结算依据）
     await recordPushes(user.id, [tid]);
 
-    // 7. 推单成功后立即回查方果最新状态（最多 3 次 × 3 秒），以方果返回为准写入缓存
-    //    若 9 秒内方果仍未落库，用乐观值兜底，避免列表停在「待推送」
-    if (!(await refreshLiveOrder(tid, 3))) patchLiveOrderStatus(tid, 3);
+    // 7. 先按业务结果改写缓存（前端立刻看到「已推送」，不用等方果）
+    //    再后台异步回查方果真实状态（最多 3 次 × 3 秒），拿到后以方果返回为准覆盖缓存
+    if (patchLiveOrderStatus(tid, 3)) {
+      void refreshLiveOrder(tid, 3).catch(() => {});
+    } else {
+      // 本次请求没有实时缓存（未被订单列表预热），同步回查一次，避免前端拿到旧状态
+      await refreshLiveOrder(tid, 3);
+    }
 
     const newBilling = await getPushBillingStats(user.id);
 
