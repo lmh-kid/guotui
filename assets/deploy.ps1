@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     guotui 一键部署脚本（构建机 docker build → 阿里云镜像仓库 → 目标机重建容器 → 健康检查 + 自动回滚）
 
@@ -188,7 +188,7 @@ Invoke-Ssh $DeployTarget $RunCmd | ForEach-Object { Write-Ok $_ }
 # ---------- 7. 健康检查 + 回滚 ----------
 Write-Step '7/7 健康检查'
 if ($DryRun) { Write-Ok 'dry-run 跳过'; exit 0 }
-$ProbeCmd = 'for i in 1 2 3 4 5 6 7 8 9 10; do code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://127.0.0.1:' + $HostPort + $HealthPath + '); if [ "$code" = "' + $HealthCode + '" ]; then echo OK:$code; exit 0; fi; sleep 3; done; echo FAIL:$code; exit 1'
+$ProbeCmd = 'for i in $(seq 1 20); do code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://127.0.0.1:' + $HostPort + $HealthPath + '); if [ "$code" = "' + $HealthCode + '" ]; then echo OK:$code; exit 0; fi; sleep 3; done; echo FAIL:$code; exit 1'
 $ProbeResult = (ssh $SshOpt "$DockerUser@$DeployTarget" $ProbeCmd) 2>&1
 $ProbeExit = $LASTEXITCODE
 $ProbeResult | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
