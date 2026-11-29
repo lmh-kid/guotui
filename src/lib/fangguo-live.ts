@@ -191,22 +191,28 @@ export async function refreshLiveOrder(
   expectDfStatus?: number
 ): Promise<LiveOrder | null> {
   const maxAttempts = expectDfStatus != null ? 3 : 1;
+  // 方果 detail 的状态落库有 2~8 秒异步延迟，3 次 × 3 秒给足 9 秒窗口
+  const RETRY_DELAY_MS = 3000;
   let fresh: LiveOrder | null = null;
+  let matched = false;
   for (let i = 0; i < maxAttempts; i++) {
     try {
       const detail = await fetchFangguoOrderDetail(tid);
       fresh = mapDetailToLiveOrder(detail);
       if (expectDfStatus == null || fresh.df_status === expectDfStatus) {
+        matched = true;
         break;
       }
     } catch {
       return null;
     }
     if (i < maxAttempts - 1) {
-      await new Promise((r) => setTimeout(r, 1500));
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
     }
   }
-  if (!fresh) return null;
+  // 未确认到期望状态时不写缓存：把旧状态写回去会让列表继续显示「待推送」，比不写更糟，
+  // 交由调用方用乐观值兜底（见 patchLiveOrderStatus）
+  if (!fresh || !matched) return null;
   const cache = g.__fgLiveCache!;
   for (const entry of cache.values()) {
     const idx = entry.orders.findIndex((o) => o.order_no === tid);

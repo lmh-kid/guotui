@@ -12,7 +12,7 @@ import {
   getUserShopNames,
 } from "@/lib/push-billing";
 import { PUSH_FEE } from "@/lib/billing";
-import { patchLiveOrderStatus } from "@/lib/fangguo-live";
+import { patchLiveOrderStatus, refreshLiveOrder } from "@/lib/fangguo-live";
 
 /**
  * 批量订单推单（实时透传，订单不落库）
@@ -107,9 +107,13 @@ export async function POST(req: NextRequest) {
     // 6. 记录推单（日结算依据）
     const recorded = await recordPushes(user.id, pushable);
 
-    // 立即改写已推订单的缓存状态，前端刷新列表即看到「已推送」
-    // （方果 detail 有数秒异步延迟，不在这里等它；60s 缓存过期后会重新拉取校正）
-    for (const tid of pushable) patchLiveOrderStatus(tid, 3);
+    // 批量推单后并发回查方果最新状态（最多 3 次 × 3 秒），以方果返回为准写入缓存；
+    // 未在窗口内确认的用乐观值兜底，避免列表停在「待推送」
+    await Promise.allSettled(
+      pushable.slice(0, 50).map(async (tid) => {
+        if (!(await refreshLiveOrder(tid, 3))) patchLiveOrderStatus(tid, 3);
+      })
+    );
 
     const newBilling = await getPushBillingStats(user.id);
 

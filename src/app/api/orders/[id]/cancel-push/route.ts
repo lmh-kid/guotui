@@ -6,7 +6,7 @@ import {
   FangguoApiError,
 } from "@/lib/fangguo";
 import { getUserShopNames } from "@/lib/push-billing";
-import { patchLiveOrderStatus } from "@/lib/fangguo-live";
+import { patchLiveOrderStatus, refreshLiveOrder } from "@/lib/fangguo-live";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 import { PUSH_FEE } from "@/lib/billing";
 
@@ -97,9 +97,8 @@ export async function POST(
       }
     }
 
-    // 5. 主动刷新该订单缓存（期望回到 dfStatus=1 待推送）
-    // 立即改写缓存状态，前端刷新列表即看到回到「待推送」
-    patchLiveOrderStatus(tid, 1);
+    // 5. 取消推送后立即回查方果最新状态（最多 3 次 × 3 秒），以方果返回为准写入缓存
+    if (!(await refreshLiveOrder(tid, 1))) patchLiveOrderStatus(tid, 1);
 
     return NextResponse.json({
       success: true,
