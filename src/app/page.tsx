@@ -32,6 +32,7 @@ import {
   CalendarDays,
   Send,
   Pencil,
+  Undo2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import MerchantCodeDialog from '@/components/merchant-code-dialog';
@@ -66,6 +67,14 @@ interface Billing {
   todayUnsettled: number;
   unsettledAmount: number;
   availableQuota: number;
+}
+
+interface TodayCost {
+  date: string;
+  total: number;
+  pushFee: number;
+  materialFreight: number;
+  pushCount: number;
 }
 
 interface OrdersResponse {
@@ -124,6 +133,7 @@ export default function OrdersPage() {
   const [keyword, setKeyword] = useState('');
   const [days, setDays] = useState(1);
   const [billing, setBilling] = useState<Billing | null>(null);
+  const [todayCost, setTodayCost] = useState<TodayCost | null>(null);
   const [noShop, setNoShop] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [codeEditOrder, setCodeEditOrder] = useState<string | null>(null);
@@ -156,6 +166,20 @@ export default function OrdersPage() {
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
+
+  /** 今日花费（当天账期实时汇总，口径与日结/资金明细一致） */
+  const fetchTodayCost = useCallback(async () => {
+    try {
+      const data = await apiRequest<TodayCost>('/api/orders/today-cost');
+      setTodayCost(data);
+    } catch {
+      // 今日花费加载失败不阻断订单列表
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchTodayCost();
+  }, [fetchTodayCost]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -195,8 +219,31 @@ export default function OrdersPage() {
       window.dispatchEvent(new Event('balance-updated'));
       setSelectedNos([]);
       fetchOrders();
+      fetchTodayCost();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : '推单失败';
+      toast.error(message);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleCancelPush = async (orderNo: string) => {
+    if (!window.confirm(`确定取消推送订单 ${orderNo}？\n\n取消后订单回到「待推送」状态，工厂将看不到该单。`)) {
+      return;
+    }
+    setActionLoading('cancel');
+    try {
+      const result = await apiRequest<{ success: boolean; message: string }>(
+        `/api/orders/${orderNo}/cancel-push`,
+        { method: 'POST' }
+      );
+      toast.success(result.message);
+      window.dispatchEvent(new Event('balance-updated'));
+      fetchOrders();
+      fetchTodayCost();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : '取消推送失败';
       toast.error(message);
     } finally {
       setActionLoading(null);
@@ -231,19 +278,26 @@ export default function OrdersPage() {
               ? 'bg-red-50 border-red-200'
               : 'bg-white border-gray-200'
           }`}>
-            {billing.blocked ? (
-              <div className="flex items-center gap-2 text-red-600 font-medium">
+            {billing.blocked && (
+              <div className="flex items-center gap-2 text-red-600 font-medium w-full">
                 <AlertCircle className="w-4 h-4" />
                 余额 ¥{billing.balance.toFixed(2)}（欠费）——已禁止推单，请联系管理员补调
               </div>
-            ) : (
-              <>
-                <div>
-                  <span className="text-gray-500">余额 </span>
-                  <span className="font-semibold text-gray-900">¥{billing.balance.toFixed(2)}</span>
-                </div>
-                <div className="text-gray-400">订单费用每日24时结算，运费结算会在订单发货后更新</div>
-              </>
+            )}
+            {!billing.blocked && (
+              <div>
+                <span className="text-gray-500">余额 </span>
+                <span className="font-semibold text-gray-900">¥{billing.balance.toFixed(2)}</span>
+              </div>
+            )}
+            {todayCost && (
+              <div>
+                <span className="text-gray-500">今日花费（预扣） </span>
+                <span className="font-semibold text-orange-600">¥{todayCost.total.toFixed(2)}</span>
+              </div>
+            )}
+            {!billing.blocked && (
+              <div className="text-gray-400 text-xs">当天费用次日结算，运费在订单发货后更新</div>
             )}
           </div>
         )}
@@ -521,7 +575,22 @@ export default function OrdersPage() {
                                   改码
                                 </Button>
                               )}
-                              {!isPushable(order) && order.status !== 'pending' && order.status !== 'decoded' && (
+                              {order.df_status === 3 && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleCancelPush(order.order_no)}
+                                  disabled={actionLoading !== null}
+                                >
+                                  {actionLoading === 'cancel' ? (
+                                    <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                                  ) : (
+                                    <Undo2 className="w-4 h-4 mr-1" />
+                                  )}
+                                  取消推送
+                                </Button>
+                              )}
+                              {!isPushable(order) && order.status !== 'pending' && order.status !== 'decoded' && order.df_status !== 3 && (
                                 <span className="text-xs text-gray-400">-</span>
                               )}
                             </div>

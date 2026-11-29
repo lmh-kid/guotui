@@ -233,11 +233,15 @@ export interface FangguoMaterialColor {
   materialCode: string; // 材质编码（即名称，如「90克磨毛布被套三件套」）
   factoryCode: string;
   displaySort: number;
+  /** 工厂侧材质 ID。方果 modelsV3（材质下型号）只认这个字段，传 materialId 无效 */
+  factoryMaterialId?: number | null;
   colors: Array<{
     id: number;
     colorCode: string; // 颜色编码（即名称，如「混合色」）
     factoryCode: string;
     displaySort: number;
+    /** 工厂侧颜色 ID，与 factoryMaterialId 配套使用 */
+    factoryColorId?: number | null;
   }>;
 }
 

@@ -14,6 +14,9 @@ import {
 } from "@/lib/fangguo";
 import { getUserShopNames } from "@/lib/push-billing";
 import { refreshLiveOrder } from "@/lib/fangguo-live";
+import { mergeModelOptions } from "@/lib/fg-model-library";
+import { mergeMaterialModelMap, materialModelsUnion } from "@/lib/fg-material-models";
+import { getMaterialModelMap } from "@/lib/fg-material-sync";
 
 /**
  * 修改订单商家编码（材质-颜色-型号-图号 四要素）
@@ -126,18 +129,24 @@ export async function GET(
     let modelsByMaterial: Record<string, string[]> = {};
     let optionsReady = true;
     if (factoryId != null) {
-      const [materialList, goodsOptions] = await Promise.all([
+      const [materialList, goodsOptions, materialModels] = await Promise.all([
         fetchFangguoMaterialColors(factoryId).catch(() => [] as FangguoMaterialColor[]),
         Promise.resolve(getCachedFactoryModelPicOptions()),
+        // 材质→型号：后台同步到数据库的结果优先，没有则用代码内置快照（10 分钟内存缓存）
+        getMaterialModelMap().catch(() => ({}) as Record<string, string[]>),
       ]);
       materials = materialList;
+      const allMaterialModels = materialModelsUnion(materialModels);
       const opts = goodsOptions.get(factoryId);
       if (opts) {
-        models = opts.models;
+        // 型号 = 方果材质级快照（每个材质只出它启用的型号）∪ 商品库聚合补漏
+        models = mergeModelOptions(opts.models, allMaterialModels);
         pics = opts.pics;
-        modelsByMaterial = opts.modelsByMaterial || {};
+        modelsByMaterial = mergeMaterialModelMap(materialModels, opts.modelsByMaterial);
       } else {
-        optionsReady = false; // 首次访问商品库聚合尚未完成，型号/图号先手填
+        optionsReady = false; // 首次访问商品库聚合尚未完成，图号先手填（型号仍由方果材质快照提供）
+        models = mergeModelOptions(allMaterialModels);
+        modelsByMaterial = mergeMaterialModelMap(materialModels, null);
       }
     }
 

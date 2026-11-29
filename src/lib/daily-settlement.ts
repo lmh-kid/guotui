@@ -415,9 +415,9 @@ export async function settleDueDays(): Promise<{
 }> {
   const supabase = await getSupabaseAdminClient();
   const today = shanghaiDateStr(Date.now());
-  // 00:00 定时跑时 today 已是新的一天 → 实际结算昨天；
-  // 手动触发在白天 → 连今天一起结算，当天后续推单/迟到流水走补账
-  const settleCutoff = today;
+  // 只结算「昨天及以前」的账期：定时任务每 2 小时跑一次，白天多次执行只做
+  // 流水同步 + 已结算账期的迟到补账，不碰当天账期，避免堆出多条小额补扣流水；
+  const settleCutoff = dateAddDays(today, -1);
 
   const startDate = await getSettlementStartDate();
 

@@ -99,6 +99,17 @@ interface FangguoShopRow {
   assignedUserId: string | null;
 }
 
+interface MaterialModelSyncStatusRow {
+  tokenConfigured: boolean;
+  tokenMasked: string | null;
+  tenantId: string;
+  factoryTenantId: string;
+  source: 'db' | 'snapshot';
+  syncedAt: string | null;
+  materialCount: number;
+  modelCount: number;
+}
+
 interface SettlementRow {
   user_id: string;
   account: string;
@@ -198,7 +209,12 @@ export default function AdminPage() {
   const [fgShops, setFgShops] = useState<FangguoShopRow[]>([]);
   const [fgShopsLoading, setFgShopsLoading] = useState(false);
 
-  // 日结账单（材运费 + 0.5×推单数，每天 00:00 定时结算）
+  // 材质型号数据同步（方果「材质下型号」无开放平台接口，靠后台 token 全量抓取入库）
+  const [mmStatus, setMmStatus] = useState<MaterialModelSyncStatusRow | null>(null);
+  const [mmTokenInput, setMmTokenInput] = useState('');
+  const [mmSyncing, setMmSyncing] = useState(false);
+
+  // 日结账单（材运费 + 0.5×推单数，每 2 小时同步+结算，只结算昨天及以前）
   const [settlementRecords, setSettlementRecords] = useState<SettlementRow[]>([]);
   const [settlementSummary, setSettlementSummary] = useState<SettlementSummary | null>(null);
   const [fangguoDaily, setFangguoDaily] = useState<FangguoDailyRow[]>([]);
@@ -322,6 +338,7 @@ export default function AdminPage() {
       setShopDialog(false);
       setShopTargetUser(null);
       loadFangguoShops();
+      loadMaterialModelStatus();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存失败');
     } finally {
@@ -422,6 +439,15 @@ export default function AdminPage() {
   );
 
   // ============ 平台对接（方果）============
+  const loadMaterialModelStatus = useCallback(async () => {
+    try {
+      const res = await apiRequest<MaterialModelSyncStatusRow>('/api/admin/fangguo/model-sync');
+      setMmStatus(res);
+    } catch {
+      // 状态加载失败不打扰用户，卡片显示占位
+    }
+  }, []);
+
   const loadFangguoConfig = useCallback(async () => {
     try {
       const res = await apiRequest<{ configured: boolean; apiKeyMasked: string | null }>(
@@ -449,8 +475,9 @@ export default function AdminPage() {
     if (isAdmin) {
       loadFangguoConfig();
       loadFangguoShops();
+      loadMaterialModelStatus();
     }
-  }, [isAdmin, loadFangguoConfig, loadFangguoShops]);
+  }, [isAdmin, loadFangguoConfig, loadFangguoShops, loadMaterialModelStatus]);
 
   const handleSaveApiKey = async () => {
     if (!fgApiKeyInput.trim()) {
@@ -471,6 +498,23 @@ export default function AdminPage() {
       toast.error(err instanceof Error ? err.message : '保存失败');
     } finally {
       setFgKeySaving(false);
+    }
+  };
+
+  const handleSyncMaterialModels = async () => {
+    setMmSyncing(true);
+    try {
+      const res = await apiRequest<{ message?: string }>('/api/admin/fangguo/model-sync', {
+        method: 'POST',
+        body: JSON.stringify({ token: mmTokenInput.trim() || undefined }),
+      });
+      toast.success(res.message || '型号数据同步完成');
+      setMmTokenInput('');
+      await loadMaterialModelStatus();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '同步失败');
+    } finally {
+      setMmSyncing(false);
     }
   };
 
@@ -944,7 +988,7 @@ export default function AdminPage() {
             </div>
 
             <p className="text-xs text-gray-400">
-              每天凌晨 00:00（北京时间）自动结算：用户应付 = 方果材运费（材料费 + 运费，材料费含推单预扣——预扣即真实扣款，发货转实扣不二次扣，按订单取较大者）+ ¥0.50×当天全部推送订单数，实际扣除用户余额；退费自动冲抵。账期按方果记账日归属（滞后运费记在订单当日账上），结算后迟到到达的材运费会在下次日结时自动补扣/补退；账期满 7 天封账，之后金额不再变动，可与方果账单逐日核对。
+              每 2 小时整点（北京时间）自动执行一次：同步方果资金流水 → 结算「昨天及以前」的未结账期。用户应付 = 方果材运费（材料费 + 运费，材料费含推单预扣——预扣即真实扣款，发货转实扣不二次扣，按订单取较大者）+ ¥0.50×当天全部推送订单数，实际扣除用户余额；退费自动冲抵。当天费用统一在次日首次执行时结算，白天多次执行只同步流水与补迟到账，不会产生碎片化流水。账期按方果记账日归属（滞后运费记在订单当日账上），结算后迟到到达的材运费会在下次执行时自动补扣/补退；账期满 7 天封账，之后金额不再变动，可与方果账单逐日核对。
             </p>
 
             {settlementSummary && settlementSummary.unassignedLines > 0 && (
@@ -1074,6 +1118,77 @@ export default function AdminPage() {
                 </div>
                 <p className="text-xs text-gray-400">
                   保存时会先验证 KEY 有效性（调用方果店铺接口）。订单不落库：用户查询订单时实时调方果 API，按分配店铺过滤展示
+                </p>
+              </CardContent>
+            </Card>
+
+            {/* 材质型号数据同步 */}
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <RefreshCw className="w-4 h-4 text-blue-600" />
+                  材质型号数据同步
+                </CardTitle>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-gray-500">数据来源</span>
+                  {mmStatus?.source === 'db' ? (
+                    <Badge className="bg-green-100 text-green-700">后台同步</Badge>
+                  ) : (
+                    <Badge className="bg-yellow-100 text-yellow-700">内置快照</Badge>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex items-center gap-x-6 gap-y-2 flex-wrap text-sm">
+                  <span className="text-gray-500">
+                    材质{' '}
+                    <span className="text-gray-900 font-medium">{mmStatus?.materialCount ?? '-'}</span> 个
+                  </span>
+                  <span className="text-gray-500">
+                    型号{' '}
+                    <span className="text-gray-900 font-medium">{mmStatus?.modelCount ?? '-'}</span> 个
+                  </span>
+                  <span className="text-gray-500">
+                    上次同步：
+                    {mmStatus?.syncedAt
+                      ? new Date(mmStatus.syncedAt).toLocaleString('zh-CN')
+                      : '未同步过（使用内置快照）'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 flex-wrap">
+                  <Input
+                    type="password"
+                    placeholder={
+                      mmStatus?.tokenConfigured
+                        ? '输入新的方果后台 token 以更换'
+                        : '输入方果后台登录 token'
+                    }
+                    value={mmTokenInput}
+                    onChange={(e) => setMmTokenInput(e.target.value)}
+                    className="max-w-md"
+                  />
+                  <Button onClick={handleSyncMaterialModels} disabled={mmSyncing}>
+                    {mmSyncing ? (
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-4 h-4 mr-2" />
+                    )}
+                    {mmSyncing ? '同步中...' : '同步型号数据'}
+                  </Button>
+                </div>
+                {mmStatus?.tokenMasked && (
+                  <p className="text-xs text-gray-400">
+                    当前 token：
+                    <code className="bg-gray-100 text-gray-600 px-2 py-1 rounded">
+                      {mmStatus.tokenMasked}
+                    </code>
+                  </p>
+                )}
+                <p className="text-xs text-gray-400">
+                  方果「材质下型号」只有网页后台接口（需登录态 token），开放平台没有等价接口。点同步会用
+                  token 全量拉一次所有材质的型号并入库，之后业务侧读库、不再依赖 token。
+                  token 取自方果后台 F12 任意请求的 <code className="bg-gray-100 px-1 rounded">authorization</code>
+                  头（去掉 Bearer 前缀），会过期，失效后重新填一次再同步即可。同步约 10~40 秒。
                 </p>
               </CardContent>
             </Card>

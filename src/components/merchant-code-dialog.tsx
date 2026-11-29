@@ -15,6 +15,7 @@ import { Loader2, Save, Copy, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import ComboSelect from '@/components/combo-select';
 import { apiRequest } from '@/lib/api-request';
+import { naturalCompare } from '@/lib/fg-material-models';
 
 interface MaterialOption {
   id: number;
@@ -198,11 +199,15 @@ export default function MerchantCodeDialog({ orderNo, onClose, onSuccess }: Merc
     [materialOptions]
   );
 
-  /** 型号选项与材质联动：优先取该材质下出现过的型号，无数据时回退全量；当前已选值始终保留在候选中 */
+  /** 型号选项与材质联动：该材质在方果启用的型号（材质级快照）优先，其后追加全量兜底；统一自然排序，当前已选值始终保留在候选中 */
   const modelOptionsFor = useCallback(
     (materialCode: string, currentModel: string | null): string[] => {
       const scoped = materialCode ? options.modelsByMaterial?.[materialCode] : undefined;
-      const base = scoped && scoped.length > 0 ? scoped : options.models;
+      const merged =
+        scoped && scoped.length > 0
+          ? [...scoped, ...options.models.filter((m) => !scoped.includes(m))]
+          : options.models;
+      const base = [...merged].sort(naturalCompare);
       if (currentModel && !base.includes(currentModel)) return [currentModel, ...base];
       return base;
     },
@@ -411,6 +416,7 @@ export default function MerchantCodeDialog({ orderNo, onClose, onSuccess }: Merc
                     <div>
                       <label className="text-xs text-gray-500 mb-1 block">
                         图号 <span className="text-red-500">*</span>
+                        <span className="text-gray-400 font-normal ml-1">（可自定义）</span>
                       </label>
                       <ComboSelect
                         options={options.pics}
@@ -418,6 +424,7 @@ export default function MerchantCodeDialog({ orderNo, onClose, onSuccess }: Merc
                         onValueChange={(v) => updateDraft(item.id, { pictureCode: v })}
                         placeholder={optionsReady ? '选择图号' : '候选加载中...'}
                         searchPlaceholder="输入图号关键字..."
+                        allowFreeInput
                         allowClear
                       />
                     </div>

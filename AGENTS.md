@@ -7,7 +7,7 @@
 ### 核心架构原则（重要）
 - **订单不落库**：订单数据在用户查询时实时从方果 API 拉取（透传），本地不存任何订单信息
 - **本地仅持久化**：用户信息（user_balances）、钱包流水（wallet_transactions）、推单计费记录（push_records）、方果资金流水（fangguo_transactions）、店铺分配（shops）、系统配置（system_configs）
-- **计费模式：日结（定时任务，真实扣余额）**：用户应付 = 方果材运费（材料费含推单预扣——预扣即真实扣款，发货转实扣不二次扣，按订单取较大者）+ 0.5×当日全部推送订单数。每天 00:00（Asia/Shanghai）定时结算昨日账期（`src/lib/daily-settlement.ts`，server.ts 注册 node-cron）并真实扣除余额；材运费滞后 1-3 天出账，后续日结自动补扣/补退（重算补差）；系统推单时不扣费（仅记录 push_records）；负余额禁止推单
+- **计费模式：日结（定时任务，真实扣余额）**：用户应付 = 方果材运费（材料费含推单预扣——预扣即真实扣款，发货转实扣不二次扣，按订单取较大者）+ 0.5×当日全部推送订单数。每 2 小时（Asia/Shanghai）执行一次流水同步 + 结算「昨天及以前」账期（`src/lib/daily-settlement.ts`，server.ts 注册 node-cron）并真实扣除余额；当天账期不结算，统一在次日首次执行时扣；材运费滞后 1-3 天出账，后续执行自动补扣/补退（重算补差）；系统推单时不扣费（仅记录 push_records）；负余额禁止推单
 - **订单查询窗口**：仅支持近 1/3/7 天（方果 tidList 接口限制）
 
 ### 版本技术栈
@@ -69,7 +69,7 @@
 │   │   ├── supabase-browser.ts  # 浏览器端 Supabase 客户端（已无引用，仅保留）
 │   │   ├── supabase-config-inject.tsx  # Supabase 配置注入组件
 │   │   └── utils.ts             # 通用工具（cn 等）
-│   ├── server.ts                # 自定义启动（next + node-cron 每天 00:00 日结定时任务）
+│   ├── server.ts                # 自定义启动（next + node-cron 每 2 小时流水同步+日结，只结算昨天及以前）
 │   └── storage/database/
 │       ├── supabase-client.ts   # 服务端 Supabase 客户端（含 getSupabaseAdminClient）
 │       └── shared/schema.ts     # Drizzle Schema 定义
@@ -117,9 +117,9 @@
 - **推单服务费口径（三处统一：settleUserDay / 钱包每日扣款 / 管理端日结账单）**：按**当天（上海自然日 0:00-23:59:59，=方果 settle_date 账期）全部推送订单**计（含方果后台直推）——用方果「扣费·订单推送」prehold 预扣流水去重 tid 统计（每单一条，重推/取消重推去重算 1 单）；当天流水未同步时由 push_records.order_no 兜底合并（`pushedTids = new Set<string>()`，`pushCount = pushedTids.size`）。push_records 仍记录系统推单（UNIQUE 幂等）+ 参与结算标记，但不再单独作为计费依据；资金明细页 0.5 服务费只计入「行日期 = 该单首次推送日（最早 prehold settle_date）」的行，单日视图与日结完全对齐；**资金明细行口径（fangguo-lines）**：行的 `time` 取**推单时刻**（最早一笔 prehold 的 transaction_time，上海本地时间，与方果后台显示一致，非发货转实扣时刻），整行费用（材料 max(预扣,实扣) + 运费 + 0.5）归属**推送日**（最早 prehold settle_date；推送日早于 settlement_start_date 或预扣缺失时回退扣费日），归属日不在查询窗口内的行不展示——昨日推送、今日发货的单只出现在昨日列表，不重复进出当天列表
 - **服务费不跨日补收**：订单推送日与发货日跨账期时（如 11-18 推、11-19 发货），服务费只在**推送日账期**收取，扣费账期不补收（实测 11-19 = 当天推送 15 单 × 0.5 = 7.50，不含 18 号推的 2 单）；推送日早于 settlement_start_date 的单服务费不收（不追账）
 - **材料费跨账期去重（重要）**：同一订单 prehold（推送日账期）与 charge（发货日账期）跨账期时，材料费已在推送日账期按 max(预扣,实扣) 入账，实扣账期只补差额（实扣 > 预扣时，`priorPaidByTid` 查更早账期 prehold 总额）。推送日早于 startDate（不追账）的订单在实扣账期收全额，否则该单材料费永远收不到。避免同一单材料费双扣
-- **定时日结（日清日结）**：每天 00:00（Asia/Shanghai，server.ts node-cron）执行 `runDailySettlement()`：
+- **定时资金同步 + 日结（每 2 小时）**：`0 0 */2 * * *`（Asia/Shanghai，server.ts node-cron）执行 `runDailySettlement()`：
   1. 同步最近 7 天流水 upsert 进 fangguo_transactions（id 幂等，容忍补录/补跑；settled 标记不在 upsert 列，不被覆盖）
-  2. 结算所有账期 ≤ 今天（settleCutoff=today，0 点跑即昨日账期）的未结算数据，**真实扣余额**：每用户每账期 = Σ材料费（按订单 tid 取 max(预扣, 实扣)）+ Σ运费等实扣 + Σ退费 + 0.5×当日推单数，写一条 consume 流水（描述「日结 YYYY-MM-DD：推单 X 单 ¥Y + 材运费 ¥Z」），乐观锁扣余额（3 次重试，**允许负余额**），total_consume 累加绝对值
+  2. 结算所有账期 ≤ 昨天（`settleCutoff = dateAddDays(today, -1)`）的未结算数据，**真实扣余额**：每用户每账期 = Σ材料费（按订单 tid 取 max(预扣, 实扣)）+ Σ运费等实扣 + Σ退费 + 0.5×当日推单数，写一条 consume 流水（描述「日结 YYYY-MM-DD：推单 X 单 ¥Y + 材运费 ¥Z」），乐观锁扣余额（3 次重试，**允许负余额**），total_consume 累加绝对值。**cutoff 取昨天而非今天**：白天高频执行时只同步流水 + 补已结算账期的迟到账，不碰当天账期，避免一天内堆出多条小额补扣流水；当天费用统一在次日首次执行时结算
   3. **迟到补账（重算补差 recompute-and-reconcile）**：材运费滞后 1-3 天出且记在订单日账上，后续日结发现已结算账期有新流水时，重算该账期全量应付（materialFreight 负 + refundTotal 正 − 0.5×推单数），与已有「日结 {date}%」前缀流水总和比对：差额 < 0 写「日结 {date} 补扣：¥X」（consume，再扣余额）；> 0 写「日结 {date} 补退：¥X」（refund，回补余额）；≈0 仅补标记。账单始终对齐方果
   4. 幂等保障：重算补差天然幂等（每次对齐全量）+ 全局锁 getRunLock（定时/手动互斥）+ per-user 锁 withUserLock + 余额乐观锁（.eq(balance, 旧值) 条件更新）
   5. 未归属流水（storeName 未匹配 shops）不入账，管理端告警可见；店铺分配后下次同步自动补填 user_id 补账
@@ -146,19 +146,24 @@
 - `src/lib/fangguo.ts` 内封装：`getMaterialColors(factoryId)`（材质→颜色级联）、`getMerchantCodeOptions()`（型号/图号聚合）、`saveProduct()`
 - 型号/图号数据源：`warehouse/shop/goods/page` 商品库分页聚合（时间窗 ≤7 天，多窗口扫描），**6 小时全局缓存**（globalThis.__fgOptionsCache）；首次访问惰性加载，订单列表接口触发预热，`optionsReady` 标识是否就绪
 - 官方 `basic/models/v1` 接口探测 30+ 参数组合均报「缺少商家或工厂id」不可用（文档无参数示例），故型号选项改用商品库聚合替代
-- 型号与材质联动：聚合时同步构建「材质→型号」映射（`FactoryCodeOptions.modelsByMaterial`），弹窗选材质后型号下拉仅显示该材质出现过的型号；材质无商品库数据时回退全量；切换材质时若当前型号不在新材质候选中则清空重选
+- **材质级型号快照（2026-11-29，主方案）**：型号选项改为读方果「材质→型号」精确快照 `src/data/fg-material-models.json`（120 个材质全覆盖、0 失败、去重 82 个型号），由 `src/lib/fg-material-models.ts` 的 `mergeMaterialModelMap()` 与商品库聚合合并（快照优先、聚合补漏）。根因：商品库聚合只覆盖「历史下过单的 材质+型号」，从未下单的组合会永久缺失（如「90克磨毛布床笠两件套」+`90X200`）。刷新：`.\scripts\refresh-fg-material-models.ps1 -Token <方果登录token>`（token 取自 F12 任意 fgapp 请求头 authorization；OpenAPI KEY 自动从 `.env.local` + `system_configs.fangguo_api_key` 取）
+- **材质型号后台同步（2026-11-29）**：平台对接 Tab 新增「材质型号数据同步」卡片，管理员填方果后台 token 点「同步型号数据」，服务端全量拉「材质→型号」写入 `system_configs.fangguo_material_models`，业务侧 `getMaterialModelMap()` 读库优先、代码内置快照兜底（10 分钟内存缓存，同步后立即失效）。实现：`src/lib/fg-material-sync.ts` + `GET/POST /api/admin/fangguo/model-sync`（同步并发 5，120 个材质约 10~40 秒）。token 失效会返回明确提示，重新填一次再同步即可；相关配置 key：`fangguo_fgapp_token` / `fangguo_fgapp_tenant_id`（默认 5249955）/ `fangguo_factory_tenant_id`（默认 3012383）
+- **modelsV3 过滤规则（实测确认）**：`combobox/modelsV3` **只按 `factoryMaterialId` 过滤**，`materialId` / `materialCode` 传任何值都不影响结果；`factoryMaterialId` 缺失或为 null 报「缺少商家或工厂id」，传 0 返回空。`factoryMaterialId` 与 `factoryColorId` 由 OpenAPI `GET /basic/materialColors/v1?factoryId=` 直接返回（`FangguoMaterialColor` 已补类型），**不要拿 materialId 去猜**
+- fgapp 同族接口（登录态：`Bearer <token>` + `tenant-id` header）：`combobox/materials`（材质，响应 `data` 直接是数组）、`combobox/colors`（颜色）、`combobox/pics`（图号）、`combobox/models`（全局型号库 112 条）、`combobox/modelsV3`（材质+颜色下已配置型号）
+- 型号与材质联动：材质选项来自 OpenAPI 材质接口，选材质后型号下拉优先展示该材质在方果启用的型号（材质级快照），**其后追加全量兜底**，统一自然排序（`naturalCompare`，90X200 排在 100X200 前）；切换材质时若当前型号不在新材质候选中则清空重选
 - 保存后调 `refreshLiveOrder(tid)` 刷新实时缓存使改动即时生效
-- 前端：`src/components/merchant-code-dialog.tsx`（960px 弹窗，按 SKU 行编辑材质/颜色/型号/图号，材质→颜色/型号双重级联，全部为可搜索下拉 `combo-select.tsx`）；仅 pending/decoded 状态显示入口
+- 前端：`src/components/merchant-code-dialog.tsx`（960px 弹窗，按 SKU 行编辑材质/颜色/型号/图号，材质→颜色/型号双重级联，全部为可搜索下拉 `combo-select.tsx`）；材质/颜色/型号**只允许从候选选择**（`combo-select.tsx` 的 `allowFreeInput` 默认关闭），仅**图号**放开自定义输入（方果存在未收录图号，需手工填）；仅 pending/decoded 状态显示入口
 
 **方果状态映射**（dfStatus: 0待整理 1待推送 2已反审 3工厂待审 4生产中 5已打包；deliverTime 有值→shipped）：
 - 0/2 → status=pending；1 → decoded；3 → pushed；4/5 → production
 - 推单校验：仅 df_status=1 可推，推送成功后置 df_status=3 并记录 push_records
+- 取消推送：仅 df_status=3（工厂待审/已推单）可取消（方果 `POST /order/cancelPush`，参数 tidStrs），取消后回到 df_status=1 待推送；4 生产中 / 5 已打包工厂已接单，方果侧不允许撤回
 
 **平台码**：25=Temu全托管，125/225/325/525=Temu半托管分区 → `temu`；其他按 platformDesc 文本匹配
 
 **店铺过滤规则**：detail 仅含 storeName（无 shopId），按 shops 表 shop_name 精确匹配；用户无店铺时返回 noShop=true（前端提示联系管理员分配）
 
-**已移除**：订单落库定时同步（fangguo-sync.ts）、订单落库、解码（batch-decode/[id]/decode）、商品管理、模拟数据（demo/seed）；遗留表 orders/products 已从数据库删除。现行定时任务仅一个：日结结算（node-cron，见 src/lib/daily-settlement.ts）
+**已移除**：订单落库定时同步（fangguo-sync.ts）、订单落库、解码（batch-decode/[id]/decode）、商品管理、模拟数据（demo/seed）；遗留表 orders/products 已从数据库删除。现行定时任务仅一个：资金流水同步 + 日结结算（node-cron 每 2 小时，见 src/lib/daily-settlement.ts）
 
 ## 鉴权方式（自建账号密码认证）
 
@@ -187,6 +192,8 @@
 | GET | /api/orders/[id]/merchant-code | 改码弹窗数据（订单SKU行 + 材质/颜色/型号/图号选项） | 是 |
 | POST | /api/orders/[id]/merchant-code | 保存商家编码（body: {items:[{id,materialCode,colorCode,modelCode,pictureCode}]}） | 是 |
 | POST | /api/orders/batch-push | 批量推单（body: {order_nos: string[]}） | 是 |
+| POST | /api/orders/[id]/cancel-push | 取消推送（id=方果tid；仅 dfStatus=3 工厂待审可取消；同步删除 push_records：未结算不计费、已结算由下次日结自动补退 0.5） | 是 |
+| GET | /api/orders/today-cost | 今日花费（当天账期实时汇总，口径复用 buildUserLedger；今日推单流水未同步时按 push_records 兜底 0.5 服务费） | 是 |
 | GET | /api/admin/check | 检查是否管理员 | 是 |
 | GET | /api/admin/users | 用户列表（含余额） | 管理员 |
 | POST | /api/admin/users | 创建用户（账号/密码/初始余额） | 管理员 |

@@ -27,7 +27,7 @@ export interface ComboSelectProps {
   searchPlaceholder?: string;
   /** 无匹配时的提示 */
   emptyText?: string;
-  /** 允许搜索无结果时直接采用输入值（自定义编码） */
+  /** 允许搜索无结果时直接采用输入值（自定义编码）。默认关闭，仅「图号」放开 */
   allowFreeInput?: boolean;
   /** 允许清除已选值（显示 X 按钮） */
   allowClear?: boolean;
@@ -49,7 +49,7 @@ export default function ComboSelect({
   placeholder = '请选择',
   searchPlaceholder = '输入关键字过滤...',
   emptyText = '暂无匹配选项',
-  allowFreeInput = true,
+  allowFreeInput = false,
   allowClear = false,
   disabled = false,
   listClassName,
