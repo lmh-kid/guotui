@@ -97,17 +97,14 @@ export async function POST(
       }
     }
 
-    // 5. 先改写缓存（前端立刻看到回到「待推送」，不用等方果）
-    //    再后台异步回查方果真实状态（最多 3 次 × 3 秒），拿到后以方果返回为准覆盖缓存
-    if (patchLiveOrderStatus(tid, 1)) {
-      void refreshLiveOrder(tid, 1).catch(() => {});
-    } else {
-      await refreshLiveOrder(tid, 1);
-    }
+    // 5. 同步回查方果真实状态（最多 3 次 × 3 秒），查完再返回，前端 loading 等结果后刷新列表
+    const fresh = await refreshLiveOrder(tid, 1);
+    if (!fresh) patchLiveOrderStatus(tid, 1);
 
     return NextResponse.json({
       success: true,
       message: `已取消推送${feeMessage}`,
+      stateSyncing: !fresh,
       dfStatus: 1,
     });
   } catch (err: unknown) {

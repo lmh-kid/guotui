@@ -208,7 +208,7 @@ export default function OrdersPage() {
     }
     setActionLoading('push');
     try {
-      const result = await apiRequest<{ success: boolean; message: string }>(
+      const result = await apiRequest<{ success: boolean; message: string; stateSyncing?: number }>(
         '/api/orders/batch-push',
         {
           method: 'POST',
@@ -216,6 +216,9 @@ export default function OrdersPage() {
         }
       );
       toast.success(result.message);
+      if (result.stateSyncing && result.stateSyncing > 0) {
+        toast.info(`其中 ${result.stateSyncing} 单方果状态同步中，列表稍后自动校正`);
+      }
       window.dispatchEvent(new Event('balance-updated'));
       setSelectedNos([]);
       fetchOrders();
@@ -234,11 +237,14 @@ export default function OrdersPage() {
     }
     setActionLoading('cancel');
     try {
-      const result = await apiRequest<{ success: boolean; message: string }>(
+      const result = await apiRequest<{ success: boolean; message: string; stateSyncing?: boolean }>(
         `/api/orders/${orderNo}/cancel-push`,
         { method: 'POST' }
       );
       toast.success(result.message);
+      if (result.stateSyncing) {
+        toast.info('方果状态同步中，列表稍后自动校正');
+      }
       window.dispatchEvent(new Event('balance-updated'));
       fetchOrders();
       fetchTodayCost();

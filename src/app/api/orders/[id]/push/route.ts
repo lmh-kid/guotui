@@ -96,20 +96,17 @@ export async function POST(
     // 6. 记录推单（日结算依据）
     await recordPushes(user.id, [tid]);
 
-    // 7. 先按业务结果改写缓存（前端立刻看到「已推送」，不用等方果）
-    //    再后台异步回查方果真实状态（最多 3 次 × 3 秒），拿到后以方果返回为准覆盖缓存
-    if (patchLiveOrderStatus(tid, 3)) {
-      void refreshLiveOrder(tid, 3).catch(() => {});
-    } else {
-      // 本次请求没有实时缓存（未被订单列表预热），同步回查一次，避免前端拿到旧状态
-      await refreshLiveOrder(tid, 3);
-    }
+    // 7. 同步回查方果真实状态（最多 3 次 × 3 秒），查完再返回，前端 loading 等结果后刷新列表
+    //    9 秒窗口内方果仍未落库时用乐观值兜底，避免列表退回「待推送」
+    const fresh = await refreshLiveOrder(tid, 3);
+    if (!fresh) patchLiveOrderStatus(tid, 3);
 
     const newBilling = await getPushBillingStats(user.id);
 
     return NextResponse.json({
       success: true,
       message: `推单成功（今日已推 ${newBilling.todayPushed} 单，费用 ¥${(newBilling.todayPushed * PUSH_FEE).toFixed(2)} 将于次日结算）`,
+      stateSyncing: !fresh,
       billing: newBilling,
     });
   } catch (err: unknown) {
