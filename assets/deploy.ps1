@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     guotui 一键部署脚本（构建机 docker build → 阿里云镜像仓库 → 目标机重建容器 → 健康检查 + 自动回滚）
 
