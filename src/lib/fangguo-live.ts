@@ -216,3 +216,33 @@ export async function refreshLiveOrder(
   }
   return fresh;
 }
+
+
+/**
+ * 乐观更新缓存中的订单状态（推单 / 取消推送等写操作成功后调用）
+ *
+ * 方果写接口返回成功后，detail 的 dfStatus 变更存在数秒异步延迟；
+ * refreshLiveOrder 的重试窗口（3 次 × 1.5s）经常等不到，列表就会继续显示旧状态，
+ * 用户感受就是「推单后列表没刷新」。这里直接按业务结果改写缓存，
+ * 前端刷新列表立即反映；60 秒缓存过期后由重新拉取自然校正。
+ *
+ * @returns 缓存中是否存在该订单并被改写
+ */
+export function patchLiveOrderStatus(tid: string, dfStatus: number): boolean {
+  const cache = g.__fgLiveCache;
+  if (!cache) return false;
+  const mapped = mapDfStatusToOrderStatus({ dfStatus });
+  let patched = false;
+  for (const entry of cache.values()) {
+    const idx = entry.orders.findIndex((o) => o.order_no === tid);
+    if (idx < 0) continue;
+    entry.orders[idx] = {
+      ...entry.orders[idx],
+      df_status: dfStatus,
+      status: mapped.status,
+      decode_status: mapped.decodeStatus,
+    };
+    patched = true;
+  }
+  return patched;
+}

@@ -504,7 +504,7 @@ export default function OrdersPage() {
                                 )}
                                 {order.merchant_code && (
                                   <p className="text-xs text-gray-500 mt-1">
-                                    商户编码：<span className="font-mono text-gray-700">{order.merchant_code}</span>
+                                    商户编码：<span className="font-mono font-semibold text-red-600">{order.merchant_code}</span>
                                   </p>
                                 )}
                               </div>

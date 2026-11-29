@@ -151,7 +151,8 @@
 - **modelsV3 过滤规则（实测确认）**：`combobox/modelsV3` **只按 `factoryMaterialId` 过滤**，`materialId` / `materialCode` 传任何值都不影响结果；`factoryMaterialId` 缺失或为 null 报「缺少商家或工厂id」，传 0 返回空。`factoryMaterialId` 与 `factoryColorId` 由 OpenAPI `GET /basic/materialColors/v1?factoryId=` 直接返回（`FangguoMaterialColor` 已补类型），**不要拿 materialId 去猜**
 - fgapp 同族接口（登录态：`Bearer <token>` + `tenant-id` header）：`combobox/materials`（材质，响应 `data` 直接是数组）、`combobox/colors`（颜色）、`combobox/pics`（图号）、`combobox/models`（全局型号库 112 条）、`combobox/modelsV3`（材质+颜色下已配置型号）
 - 型号与材质联动：材质选项来自 OpenAPI 材质接口；**选材质后型号下拉只展示该材质在方果启用的型号**（材质级快照 ∪ 商品库聚合补漏，后端 `mergeMaterialModelMap` 合并），不再追加全量兜底（追加会让用户看到该材质根本用不了的型号）；仅当该材质方果未配型号时才回退全量；当前已选的历史型号始终保留在候选首位，避免回显空白；统一自然排序（`naturalCompare`，90X200 排在 100X200 前）；切换材质时若当前型号不在新候选中则清空重选
-- 保存后调 `refreshLiveOrder(tid)` 刷新实时缓存使改动即时生效
+- 保存后调 `refreshLiveOrder(tid)` 刷新实时缓存使改动即时生效（改码需要等方果 detail 真正变更，这里保留重试等待）
+- **写操作后立即反映到列表（2026-11-29）**：推单 / 取消推送成功后**不要**用 `refreshLiveOrder` 等方果 detail 变更——方果 detail 的 dfStatus 有数秒异步延迟，`refreshLiveOrder` 重试窗口仅 3 次 × 1.5s，等不到就返回旧状态并写回缓存，表现为「推单成功但列表还是待推送」，批量推单还会被这段等待拖慢数秒。改为调用 `patchLiveOrderStatus(tid, dfStatus)`（`fangguo-live.ts`）直接按业务结果乐观改写所有窗口缓存，前端 `fetchOrders()` 立刻看到新状态；60 秒缓存过期后重新拉取自然校正。`refreshLiveOrder` 只保留给需要确认真实状态的场景
 - 前端：`src/components/merchant-code-dialog.tsx`（960px 弹窗，按 SKU 行编辑材质/颜色/型号/图号，材质→颜色/型号双重级联，全部为可搜索下拉 `combo-select.tsx`）；材质/颜色/型号**只允许从候选选择**（`combo-select.tsx` 的 `allowFreeInput` 默认关闭），仅**图号**放开自定义输入（方果存在未收录图号，需手工填）；仅 pending/decoded 状态显示入口
 
 **方果状态映射**（dfStatus: 0待整理 1待推送 2已反审 3工厂待审 4生产中 5已打包；deliverTime 有值→shipped）：
