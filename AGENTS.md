@@ -150,7 +150,7 @@
 - **材质型号后台同步（2026-11-29）**：平台对接 Tab 新增「材质型号数据同步」卡片，管理员填方果后台 token 点「同步型号数据」，服务端全量拉「材质→型号」写入 `system_configs.fangguo_material_models`，业务侧 `getMaterialModelMap()` 读库优先、代码内置快照兜底（10 分钟内存缓存，同步后立即失效）。实现：`src/lib/fg-material-sync.ts` + `GET/POST /api/admin/fangguo/model-sync`（同步并发 5，120 个材质约 10~40 秒）。token 失效会返回明确提示，重新填一次再同步即可；相关配置 key：`fangguo_fgapp_token` / `fangguo_fgapp_tenant_id`（默认 5249955）/ `fangguo_factory_tenant_id`（默认 3012383）
 - **modelsV3 过滤规则（实测确认）**：`combobox/modelsV3` **只按 `factoryMaterialId` 过滤**，`materialId` / `materialCode` 传任何值都不影响结果；`factoryMaterialId` 缺失或为 null 报「缺少商家或工厂id」，传 0 返回空。`factoryMaterialId` 与 `factoryColorId` 由 OpenAPI `GET /basic/materialColors/v1?factoryId=` 直接返回（`FangguoMaterialColor` 已补类型），**不要拿 materialId 去猜**
 - fgapp 同族接口（登录态：`Bearer <token>` + `tenant-id` header）：`combobox/materials`（材质，响应 `data` 直接是数组）、`combobox/colors`（颜色）、`combobox/pics`（图号）、`combobox/models`（全局型号库 112 条）、`combobox/modelsV3`（材质+颜色下已配置型号）
-- 型号与材质联动：材质选项来自 OpenAPI 材质接口，选材质后型号下拉优先展示该材质在方果启用的型号（材质级快照），**其后追加全量兜底**，统一自然排序（`naturalCompare`，90X200 排在 100X200 前）；切换材质时若当前型号不在新材质候选中则清空重选
+- 型号与材质联动：材质选项来自 OpenAPI 材质接口；**选材质后型号下拉只展示该材质在方果启用的型号**（材质级快照 ∪ 商品库聚合补漏，后端 `mergeMaterialModelMap` 合并），不再追加全量兜底（追加会让用户看到该材质根本用不了的型号）；仅当该材质方果未配型号时才回退全量；当前已选的历史型号始终保留在候选首位，避免回显空白；统一自然排序（`naturalCompare`，90X200 排在 100X200 前）；切换材质时若当前型号不在新候选中则清空重选
 - 保存后调 `refreshLiveOrder(tid)` 刷新实时缓存使改动即时生效
 - 前端：`src/components/merchant-code-dialog.tsx`（960px 弹窗，按 SKU 行编辑材质/颜色/型号/图号，材质→颜色/型号双重级联，全部为可搜索下拉 `combo-select.tsx`）；材质/颜色/型号**只允许从候选选择**（`combo-select.tsx` 的 `allowFreeInput` 默认关闭），仅**图号**放开自定义输入（方果存在未收录图号，需手工填）；仅 pending/decoded 状态显示入口
 

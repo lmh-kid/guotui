@@ -199,15 +199,16 @@ export default function MerchantCodeDialog({ orderNo, onClose, onSuccess }: Merc
     [materialOptions]
   );
 
-  /** 型号选项与材质联动：该材质在方果启用的型号（材质级快照）优先，其后追加全量兜底；统一自然排序，当前已选值始终保留在候选中 */
+  /** 型号选项与材质联动：选了材质就只给该材质在方果启用的型号，不再追加全量兜底 */
   const modelOptionsFor = useCallback(
     (materialCode: string, currentModel: string | null): string[] => {
+      // 该材质可用型号 = 方果材质级快照 ∪ 商品库聚合补漏（后端 mergeMaterialModelMap 已合并）
       const scoped = materialCode ? options.modelsByMaterial?.[materialCode] : undefined;
-      const merged =
+      const base =
         scoped && scoped.length > 0
-          ? [...scoped, ...options.models.filter((m) => !scoped.includes(m))]
-          : options.models;
-      const base = [...merged].sort(naturalCompare);
+          ? [...scoped].sort(naturalCompare)
+          : [...options.models].sort(naturalCompare);
+      // 当前已选的历史型号保留在候选中，避免下拉回显空白
       if (currentModel && !base.includes(currentModel)) return [currentModel, ...base];
       return base;
     },
