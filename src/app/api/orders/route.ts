@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth-utils';
-import { fetchLiveOrders, filterByShops } from '@/lib/fangguo-live';
-import { markFirstOrders, OrderWithFirst } from '@/lib/first-order';
+import { fetchLiveOrders, filterByShops, LiveOrder } from '@/lib/fangguo-live';
 import { getPushBillingStats, getUserShopNames } from '@/lib/push-billing';
 import { FangguoApiError, warmFactoryModelPicOptions } from '@/lib/fangguo';
 
@@ -37,7 +36,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     const response = {
-      list: [] as OrderWithFirst[],
+      list: [] as LiveOrder[],
       total: 0,
       page,
       pageSize,
@@ -55,10 +54,7 @@ export async function GET(req: NextRequest) {
     warmFactoryModelPicOptions();
 
     // 3. 实时拉取 + 店铺过滤
-    const liveOrders = filterByShops(await fetchLiveOrders(days), shopNames);
-
-    // 3.5 打商品首单标记（失败降级为全部非首单，不阻断列表）
-    const allOrders = await markFirstOrders(liveOrders);
+    const allOrders = filterByShops(await fetchLiveOrders(days), shopNames);
 
     // 4. 状态计数（过滤前统计）
     const counts: Record<string, number> = { all: allOrders.length };

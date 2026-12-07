@@ -4,7 +4,6 @@ import {
   mapDfStatusToOrderStatus,
   mapPlatformCode,
   FangguoOrderDetail,
-  FangguoOrderItem,
 } from "@/lib/fangguo";
 
 /**
@@ -39,8 +38,6 @@ export interface LiveOrder {
   factory_id: string | null;
   buyer_remark: string;
   shop_remark: string | null;
-  /** 订单内各商品的唯一标识（商品首单判定用，前端不展示） */
-  product_keys: string[];
 }
 
 interface CacheEntry {
@@ -56,19 +53,6 @@ const DETAIL_CONCURRENCY = 8;
 const g = globalThis as unknown as { __fgLiveCache?: Map<string, CacheEntry> };
 if (!g.__fgLiveCache) g.__fgLiveCache = new Map<string, CacheEntry>();
 
-/**
- * 订单内单个商品的唯一标识（商品维度首单判定用）
- * - 平台商品 ID 最准确（同图不同 SKU 视为同一商品，贴合 Temu 全托「首单/返单」口径）
- * - 手工单等无 originalGoodsId 时回退货号 / 原商家编码 / 标题
- */
-export function itemProductKey(item: FangguoOrderItem): string | null {
-  if (item.originalGoodsId) return `g:${item.originalGoodsId}`;
-  const sn = item.productSn || item.outerIid;
-  if (sn) return `s:${sn}`;
-  if (item.title) return `t:${item.title.slice(0, 120)}`;
-  return null;
-}
-
 function mapDetailToLiveOrder(detail: FangguoOrderDetail): LiveOrder {
   const mapped = mapDfStatusToOrderStatus(detail);
   const items = detail.orderItems ?? [];
@@ -76,9 +60,6 @@ function mapDetailToLiveOrder(detail: FangguoOrderDetail): LiveOrder {
   const quantity = items.reduce((s, i) => s + (i.num ?? 1), 0);
   const totalPrice = items.reduce((s, i) => s + (i.price ?? 0) * (i.num ?? 1), 0);
   const trackingItem = items.find((i) => i.logisticsOrderNum);
-  const productKeys = Array.from(
-    new Set(items.map(itemProductKey).filter((k): k is string => !!k))
-  );
 
   return {
     order_no: detail.tid,
@@ -104,7 +85,6 @@ function mapDetailToLiveOrder(detail: FangguoOrderDetail): LiveOrder {
     factory_id: detail.factoryId != null ? String(detail.factoryId) : null,
     buyer_remark: detail.buyerRemark ?? "",
     shop_remark: detail.shopRemark ?? null,
-    product_keys: productKeys,
   };
 }
 

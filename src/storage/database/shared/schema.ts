@@ -154,17 +154,3 @@ export const userImages = pgTable("user_images", {
 	index("user_images_user_created_idx").using("btree", table.userId.asc().nullsLast().op("uuid_ops"), table.createdAt.desc().nullsFirst()),
 	unique("user_images_remote_path_key").on(table.remotePath),
 ]);
-
-export const firstOrderMarks = pgTable("first_order_marks", {
-	id: uuid().primaryKey().default(gen_random_uuid()).notNull(),
-	storeName: varchar("store_name", { length: 255 }).notNull(),
-	productKey: varchar("product_key", { length: 160 }).notNull(),
-	productName: varchar("product_name", { length: 512 }),
-	firstTid: varchar("first_tid", { length: 64 }).notNull(),
-	firstPayTime: timestamp("first_pay_time", { withTimezone: true, mode: 'string' }),
-	baseline: boolean().default(false).notNull(),
-	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-}, (table) => [
-	unique("first_order_marks_store_product_key").on(table.storeName, table.productKey),
-	index("first_order_marks_first_tid_idx").using("btree", table.firstTid.asc().nullsLast().op("text_ops")),
-]);
