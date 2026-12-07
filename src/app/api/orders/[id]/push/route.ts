@@ -79,7 +79,7 @@ export async function POST(
     if (billing.availableQuota < 1) {
       return NextResponse.json(
         {
-          error: `今日可推单数已用尽（余额 ¥${billing.balance.toFixed(2)}，今日已推 ${billing.todayPushed} 单未结算 ¥${billing.unsettledAmount.toFixed(2)}），请充值或明日结算后再推`,
+          error: `今日可推单数已用尽（余额 ¥${billing.balance.toFixed(2)}，今日已推 ${billing.todayPushed} 单未结算 ¥${billing.unsettledAmount.toFixed(2)}），请联系管理员充值或明日结算后再推`,
         },
         { status: 400 }
       );

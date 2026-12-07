@@ -4,7 +4,6 @@ import { useState, useEffect, useCallback } from 'react';
 import AppLayout from '@/components/app-layout';
 import { apiRequest } from '@/lib/api-request';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -14,7 +13,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { Plus, Loader2 } from 'lucide-react';
+import { Loader2, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import FangguoLinesTab from '@/components/wallet/fangguo-lines-tab';
 import DailySettlementTab from '@/components/wallet/daily-settlement-tab';
@@ -27,16 +26,11 @@ interface BalanceData {
   total_consume: string;
 }
 
-const RECHARGE_OPTIONS = [50, 100, 200, 500, 1000, 2000];
-
 export default function WalletPage() {
   const [balance, setBalance] = useState<BalanceData | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('lines');
   const [rechargeDialogOpen, setRechargeDialogOpen] = useState(false);
-  const [rechargeAmount, setRechargeAmount] = useState('100');
-  const [customAmount, setCustomAmount] = useState('');
-  const [rechargeLoading, setRechargeLoading] = useState(false);
 
   const fetchBalance = useCallback(async () => {
     try {
@@ -57,35 +51,6 @@ export default function WalletPage() {
     window.addEventListener('balance-updated', onBalanceUpdated);
     return () => window.removeEventListener('balance-updated', onBalanceUpdated);
   }, [fetchBalance]);
-
-  const handleRecharge = async () => {
-    const amount = customAmount || rechargeAmount;
-    if (!amount || parseFloat(amount) <= 0) {
-      toast.error('请输入有效金额');
-      return;
-    }
-
-    setRechargeLoading(true);
-    try {
-      const result = await apiRequest<{ success: boolean; balance: string; message: string }>(
-        '/api/wallet/recharge',
-        {
-          method: 'POST',
-          body: JSON.stringify({ amount }),
-        }
-      );
-      toast.success(result.message);
-      setRechargeDialogOpen(false);
-      setCustomAmount('');
-      fetchBalance();
-      window.dispatchEvent(new Event('balance-updated'));
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : '充值失败';
-      toast.error(message);
-    } finally {
-      setRechargeLoading(false);
-    }
-  };
 
   return (
     <AppLayout>
@@ -113,8 +78,8 @@ export default function WalletPage() {
                   className="bg-white text-blue-600 hover:bg-blue-50"
                   onClick={() => setRechargeDialogOpen(true)}
                 >
-                  <Plus className="w-4 h-4 mr-1" />
-                  立即充值
+                  <MessageCircle className="w-4 h-4 mr-1" />
+                  联系管理员充值
                 </Button>
               </div>
             </div>
@@ -155,75 +120,30 @@ export default function WalletPage() {
           </CardContent>
         </Card>
 
-        {/* 充值弹窗 */}
+        {/* 充值说明弹窗（自助充值已关闭） */}
         <Dialog open={rechargeDialogOpen} onOpenChange={setRechargeDialogOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle>账户充值</DialogTitle>
             </DialogHeader>
 
-            <div className="space-y-4 py-4">
-              <div>
-                <p className="text-sm text-gray-600 mb-3">选择充值金额</p>
-                <div className="grid grid-cols-3 gap-3">
-                  {RECHARGE_OPTIONS.map((amount) => (
-                    <button
-                      key={amount}
-                      onClick={() => {
-                        setRechargeAmount(String(amount));
-                        setCustomAmount('');
-                      }}
-                      className={`
-                        p-3 rounded-lg border-2 text-center transition-all
-                        ${customAmount === '' && rechargeAmount === String(amount)
-                          ? 'border-blue-500 bg-blue-50 text-blue-600'
-                          : 'border-gray-200 hover:border-gray-300'
-                        }
-                      `}
-                    >
-                      <p className="text-lg font-bold">¥{amount}</p>
-                    </button>
-                  ))}
-                </div>
+            <div className="py-6 flex flex-col items-center text-center gap-3">
+              <div className="w-14 h-14 rounded-full bg-blue-50 flex items-center justify-center">
+                <MessageCircle className="w-7 h-7 text-blue-600" />
               </div>
-
-              <div>
-                <p className="text-sm text-gray-600 mb-2">自定义金额</p>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">¥</span>
-                  <Input
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    className="pl-7"
-                    placeholder="输入自定义金额"
-                    value={customAmount}
-                    onChange={(e) => setCustomAmount(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="bg-gray-50 rounded-lg p-4">
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-500">充值金额</span>
-                  <span className="font-medium">¥{customAmount || rechargeAmount}</span>
-                </div>
-              </div>
+              <p className="text-base font-medium text-gray-900">请联系管理员充值</p>
+              <p className="text-sm text-gray-500 leading-relaxed">
+                系统已关闭自助充值入口。
+                <br />
+                如需充值，请联系系统管理员，
+                <br />
+                由管理员在后台为您增加余额。
+              </p>
             </div>
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => setRechargeDialogOpen(false)}>
-                取消
-              </Button>
-              <Button onClick={handleRecharge} disabled={rechargeLoading}>
-                {rechargeLoading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    充值中...
-                  </>
-                ) : (
-                  '确认充值'
-                )}
+              <Button className="w-full" onClick={() => setRechargeDialogOpen(false)}>
+                我知道了
               </Button>
             </DialogFooter>
           </DialogContent>

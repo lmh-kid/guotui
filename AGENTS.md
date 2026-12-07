@@ -187,7 +187,7 @@
 | GET | /api/auth/me | 当前用户信息 | 是 |
 | GET | /api/balance | 查询余额（触发惰性日结算） | 是 |
 | GET | /api/wallet/transactions | 钱包流水列表 | 是 |
-| POST | /api/wallet/recharge | 模拟充值 | 是 |
+| POST | /api/wallet/recharge | 已关闭（固定 403，提示联系管理员）；充值走管理员 /api/admin/adjust-balance | 是 |
 | GET | /api/orders | 订单列表（实时透传；参数 page/pageSize/status/keyword/days=1\|3\|7） | 是 |
 | POST | /api/orders/[id]/push | 单条推单（id=方果tid；校验归属/df状态/配额） | 是 |
 | GET | /api/orders/[id]/merchant-code | 改码弹窗数据（订单SKU行 + 材质/颜色/型号/图号选项） | 是 |

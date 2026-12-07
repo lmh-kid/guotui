@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
     if (billing.availableQuota < pushable.length) {
       return NextResponse.json(
         {
-          error: `余额仅可再推 ${billing.availableQuota} 单（余额 ¥${billing.balance.toFixed(2)}，今日已推 ${billing.todayUnsettled} 单未结算），本次选择 ${pushable.length} 单，请减少单量或充值`,
+          error: `余额仅可再推 ${billing.availableQuota} 单（余额 ¥${billing.balance.toFixed(2)}，今日已推 ${billing.todayUnsettled} 单未结算），本次选择 ${pushable.length} 单，请减少单量或联系管理员充值`,
         },
         { status: 400 }
       );

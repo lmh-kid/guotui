@@ -38,7 +38,7 @@ export async function chargeUser(
 
     const current = parseFloat(bal.balance as string);
     if (current < amount) {
-      return { success: false, error: `余额不足（当前 ${current.toFixed(2)} 元），请先充值` };
+      return { success: false, error: `余额不足（当前 ${current.toFixed(2)} 元），请联系管理员充值` };
     }
 
     const newBalance = (current - amount).toFixed(2);
