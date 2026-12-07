@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import { Loader2, Save, Copy, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import ComboSelect from '@/components/combo-select';
@@ -69,6 +70,8 @@ interface DraftItem {
   colorCode: string;
   modelCode: string;
   pictureCode: string;
+  /** 商品数量（可改，1-999） */
+  num: number;
 }
 
 const DF_STATUS_TEXT: Record<number, string> = {
@@ -114,6 +117,7 @@ export default function MerchantCodeDialog({ orderNo, onClose, onSuccess }: Merc
             colorCode: it.colorCode ?? '',
             modelCode: it.modelCode ?? '',
             pictureCode: it.pictureCode ?? '',
+            num: it.num ?? 1,
           }))
         : prev
     );
@@ -319,7 +323,7 @@ export default function MerchantCodeDialog({ orderNo, onClose, onSuccess }: Merc
         ) : (
           <div className="space-y-4">
             {items.map((item, idx) => {
-              const draft = drafts[idx] ?? { id: item.id, materialCode: '', colorCode: '', modelCode: '', pictureCode: '' };
+              const draft = drafts[idx] ?? { id: item.id, materialCode: '', colorCode: '', modelCode: '', pictureCode: '', num: item.num ?? 1 };
               const colors = colorsOf(draft.materialCode, item.colorCode);
               return (
                 <div key={item.id} className="rounded-lg border border-gray-200 p-4">
@@ -334,6 +338,23 @@ export default function MerchantCodeDialog({ orderNo, onClose, onSuccess }: Merc
                       </p>
                       <div className="flex gap-2 items-center mt-0.5 flex-wrap">
                         {item.spec && <span className="text-xs text-gray-500 truncate max-w-xs">{item.spec}</span>}
+                        <span className="text-xs text-gray-400">数量</span>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={999}
+                          value={draft.num}
+                          onChange={(e) => {
+                            const raw = e.target.value.replace(/[^0-9]/g, '');
+                            const n = raw === '' ? 1 : Math.min(999, Math.max(1, parseInt(raw, 10)));
+                            updateDraft(item.id, { num: n });
+                          }}
+                          className="h-7 w-16 text-xs"
+                          aria-label="商品数量"
+                        />
+                        {draft.num !== item.num && (
+                          <span className="text-xs text-amber-600">原 {item.num}</span>
+                        )}
                         <span className="text-xs text-gray-400">x{item.num}</span>
                       </div>
                       {(item.skuNo || item.goodsNo) && (

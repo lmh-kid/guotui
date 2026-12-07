@@ -57,6 +57,16 @@ interface Order {
   store_name: string;
   factory_id: string | null;
   buyer_remark: string;
+  /** 商品明细（套装/多件单 2~3 条），列表按每条 SKU 展开成多行 */
+  items?: Array<{
+    id: string;
+    title: string;
+    spec: string | null;
+    image: string | null;
+    merchant_code: string | null;
+    num: number;
+    price?: string;
+  }>;
 }
 
 interface Billing {
@@ -459,141 +469,176 @@ export default function OrdersPage() {
                   <TableBody>
                     {orders.map((order, index) => {
                       const statusInfo = statusConfig[order.status] || statusConfig.pending;
-                      const canPush =
-                        isPushable(order) &&
-                        !billing?.blocked &&
-                        (billing?.availableQuota ?? 0) > 0;
 
-                      return (
-                        <TableRow key={order.order_no}>
-                          <TableCell>
-                            <Checkbox
-                              checked={selectedNos.includes(order.order_no)}
-                              onCheckedChange={(checked) => handleSelectOne(order.order_no, !!checked)}
-                              disabled={!isPushable(order)}
-                              aria-label="选择"
-                            />
-                          </TableCell>
-                          <TableCell className="text-gray-500 text-sm">
-                            {(page - 1) * pageSize + index + 1}
-                          </TableCell>
+                      // 多 SKU 订单展开成多行；订单级列只在首行渲染并用 rowSpan 合并
+                      const skuList =
+                        order.items && order.items.length > 0
+                          ? order.items
+                          : [
+                              {
+                                id: order.order_no,
+                                title: order.product_name,
+                                spec: order.spec,
+                                image: order.product_image,
+                                merchant_code: order.merchant_code,
+                                num: order.quantity,
+                              },
+                            ];
+                      const rowSpan = skuList.length;
+
+                      return skuList.map((sku, skuIdx) => (
+                        <TableRow key={`${order.order_no}-${sku.id || skuIdx}`}>
+                          {skuIdx === 0 && (
+                            <>
+                              <TableCell rowSpan={rowSpan} className="align-top">
+                                <Checkbox
+                                  checked={selectedNos.includes(order.order_no)}
+                                  onCheckedChange={(checked) => handleSelectOne(order.order_no, !!checked)}
+                                  disabled={!isPushable(order)}
+                                  aria-label="选择"
+                                />
+                              </TableCell>
+                              <TableCell rowSpan={rowSpan} className="text-gray-500 text-sm align-top">
+                                {(page - 1) * pageSize + index + 1}
+                              </TableCell>
+                            </>
+                          )}
+
                           <TableCell>
                             <div className="flex gap-3 max-w-sm">
-                              {order.product_image && (
+                              {sku.image && (
                                 <img
-                                  src={order.product_image}
+                                  src={sku.image}
                                   alt=""
                                   className="w-14 h-14 rounded object-cover flex-shrink-0"
                                 />
                               )}
                               <div className="min-w-0">
-                                <div className="flex items-center gap-2 mb-1 flex-wrap">
-                                  <Badge variant="outline" className="text-xs font-normal">
-                                    {platformNames[order.platform] || order.platform_desc || order.platform}
-                                  </Badge>
-                                  <span className="text-xs text-gray-400 font-mono">{order.order_no}</span>
-                                </div>
-                                <p className="text-sm font-medium text-gray-900 truncate" title={order.product_name}>
-                                  {order.product_name}
-                                </p>
-                                {order.spec && (
-                                  <p className="text-xs text-gray-500 truncate mt-0.5">{order.spec}</p>
+                                {skuIdx === 0 && (
+                                  <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                    <Badge variant="outline" className="text-xs font-normal">
+                                      {platformNames[order.platform] || order.platform_desc || order.platform}
+                                    </Badge>
+                                    <span className="text-xs text-gray-400 font-mono">{order.order_no}</span>
+                                    {rowSpan > 1 && (
+                                      <Badge className="text-xs font-normal bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-50">
+                                        {rowSpan} 件商品
+                                      </Badge>
+                                    )}
+                                  </div>
                                 )}
-                                {order.merchant_code && (
+                                <p className="text-sm font-medium text-gray-900 truncate" title={sku.title}>
+                                  {sku.title}
+                                </p>
+                                {sku.spec && (
+                                  <p className="text-xs text-gray-500 truncate mt-0.5">{sku.spec}</p>
+                                )}
+                                {sku.merchant_code && (
                                   <p className="text-xs text-gray-500 mt-1">
-                                    商户编码：<span className="font-mono font-semibold text-red-600">{order.merchant_code}</span>
+                                    商户编码：<span className="font-mono font-semibold text-red-600">{sku.merchant_code}</span>
                                   </p>
                                 )}
                               </div>
                             </div>
                           </TableCell>
-                          <TableCell>
-                            <div className="space-y-1">
-                              <div className="text-sm text-gray-700 truncate max-w-[150px]" title={order.store_name}>
-                                {order.store_name || <span className="text-gray-400">-</span>}
-                              </div>
-                              <div className="text-xs text-gray-400">
-                                {order.factory_id ? (
-                                  <span>工厂 #{order.factory_id}</span>
-                                ) : (
-                                  <span>待定</span>
-                                )}
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <Badge className={statusInfo.className}>{statusInfo.label}</Badge>
-                          </TableCell>
-                          <TableCell className="text-sm text-gray-600">
-                            {order.pay_time ? new Date(order.pay_time).toLocaleString('zh-CN', {
-                              month: '2-digit',
-                              day: '2-digit',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            }) : '-'}
-                          </TableCell>
+
+                          {skuIdx === 0 && (
+                            <>
+                              <TableCell rowSpan={rowSpan} className="align-top">
+                                <div className="space-y-1">
+                                  <div className="text-sm text-gray-700 truncate max-w-[150px]" title={order.store_name}>
+                                    {order.store_name || <span className="text-gray-400">-</span>}
+                                  </div>
+                                  <div className="text-xs text-gray-400">
+                                    {order.factory_id ? (
+                                      <span>工厂 #{order.factory_id}</span>
+                                    ) : (
+                                      <span>待定</span>
+                                    )}
+                                  </div>
+                                </div>
+                              </TableCell>
+                              <TableCell rowSpan={rowSpan} className="align-top">
+                                <Badge className={statusInfo.className}>{statusInfo.label}</Badge>
+                              </TableCell>
+                              <TableCell rowSpan={rowSpan} className="text-sm text-gray-600 align-top">
+                                {order.pay_time ? new Date(order.pay_time).toLocaleString('zh-CN', {
+                                  month: '2-digit',
+                                  day: '2-digit',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                }) : '-'}
+                              </TableCell>
+                            </>
+                          )}
+
                           <TableCell className="text-right">
-                            <div className="text-sm text-gray-900">x{order.quantity}</div>
+                            <div className="text-sm text-gray-900">x{sku.num}</div>
                           </TableCell>
-                          <TableCell className="text-sm text-gray-600">
-                            {order.tracking_no ? (
-                              <div>
-                                <div>{order.logistics_company}</div>
-                                <div className="text-xs text-gray-400 font-mono">{order.tracking_no}</div>
-                              </div>
-                            ) : (
-                              <span className="text-gray-400">待发货</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex gap-1.5 items-center">
-                              {isPushable(order) && (
-                                <Button
-                                  size="sm"
-                                  onClick={() => handlePush([order.order_no])}
-                                  disabled={actionLoading !== null || !!billing?.blocked || (billing?.availableQuota ?? 0) < 1}
-                                >
-                                  {actionLoading === 'push' ? (
-                                    <Loader2 className="w-4 h-4 mr-1 animate-spin" />
-                                  ) : (
-                                    <Play className="w-4 h-4 mr-1" />
+
+                          {skuIdx === 0 && (
+                            <>
+                              <TableCell rowSpan={rowSpan} className="text-sm text-gray-600 align-top">
+                                {order.tracking_no ? (
+                                  <div>
+                                    <div>{order.logistics_company}</div>
+                                    <div className="text-xs text-gray-400 font-mono">{order.tracking_no}</div>
+                                  </div>
+                                ) : (
+                                  <span className="text-gray-400">待发货</span>
+                                )}
+                              </TableCell>
+                              <TableCell rowSpan={rowSpan} className="align-top">
+                                <div className="flex gap-1.5 items-center">
+                                  {isPushable(order) && (
+                                    <Button
+                                      size="sm"
+                                      onClick={() => handlePush([order.order_no])}
+                                      disabled={actionLoading !== null || !!billing?.blocked || (billing?.availableQuota ?? 0) < 1}
+                                    >
+                                      {actionLoading === 'push' ? (
+                                        <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                                      ) : (
+                                        <Play className="w-4 h-4 mr-1" />
+                                      )}
+                                      推送
+                                    </Button>
                                   )}
-                                  推送
-                                </Button>
-                              )}
-                              {(order.status === 'pending' || order.status === 'decoded') && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => setCodeEditOrder(order.order_no)}
-                                  disabled={actionLoading !== null}
-                                >
-                                  <Pencil className="w-4 h-4 mr-1" />
-                                  改码
-                                </Button>
-                              )}
-                              {order.df_status === 3 && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleCancelPush(order.order_no)}
-                                  disabled={actionLoading !== null}
-                                >
-                                  {actionLoading === 'cancel' ? (
-                                    <Loader2 className="w-4 h-4 mr-1 animate-spin" />
-                                  ) : (
-                                    <Undo2 className="w-4 h-4 mr-1" />
+                                  {(order.status === 'pending' || order.status === 'decoded') && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => setCodeEditOrder(order.order_no)}
+                                      disabled={actionLoading !== null}
+                                    >
+                                      <Pencil className="w-4 h-4 mr-1" />
+                                      改码
+                                    </Button>
                                   )}
-                                  取消推送
-                                </Button>
-                              )}
-                              {!isPushable(order) && order.status !== 'pending' && order.status !== 'decoded' && order.df_status !== 3 && (
-                                <span className="text-xs text-gray-400">-</span>
-                              )}
-                            </div>
-                          </TableCell>
+                                  {order.df_status === 3 && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleCancelPush(order.order_no)}
+                                      disabled={actionLoading !== null}
+                                    >
+                                      {actionLoading === 'cancel' ? (
+                                        <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                                      ) : (
+                                        <Undo2 className="w-4 h-4 mr-1" />
+                                      )}
+                                      取消推送
+                                    </Button>
+                                  )}
+                                  {!isPushable(order) && order.status !== 'pending' && order.status !== 'decoded' && order.df_status !== 3 && (
+                                    <span className="text-xs text-gray-400">-</span>
+                                  )}
+                                </div>
+                              </TableCell>
+                            </>
+                          )}
                         </TableRow>
-                      );
+                      ));
                     })}
                   </TableBody>
                 </Table>

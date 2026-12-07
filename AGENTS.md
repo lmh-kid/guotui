@@ -153,6 +153,7 @@
 - 型号与材质联动：材质选项来自 OpenAPI 材质接口；**选材质后型号下拉只展示该材质在方果启用的型号**（材质级快照 ∪ 商品库聚合补漏，后端 `mergeMaterialModelMap` 合并），不再追加全量兜底（追加会让用户看到该材质根本用不了的型号）；仅当该材质方果未配型号时才回退全量；当前已选的历史型号始终保留在候选首位，避免回显空白；统一自然排序（`naturalCompare`，90X200 排在 100X200 前）；切换材质时若当前型号不在新候选中则清空重选
 - 保存后调 `refreshLiveOrder(tid)` 刷新实时缓存使改动即时生效（改码需要等方果 detail 真正变更，这里保留重试等待）
 - **写操作后同步回查再返回（2026-11-29，前端 loading 等待）**：推单 / 批量推单 / 取消推送成功后**同步** `await refreshLiveOrder(tid, 期望dfStatus)` 回查方果真实状态（重试 **3 次 × 3 秒**，共 9 秒窗口，覆盖方果 detail 2~8 秒落库延迟），查完才返回响应；前端按钮 loading 一直转到拿到结果，随后 `fetchOrders()` 刷新列表。响应体带 `stateSyncing`（单推/取消为 boolean，批量为其未确认条数），前端据此额外 toast「状态同步中」。`refreshLiveOrder` **未确认到期望状态时不写缓存**（写回旧状态会让列表退回「待推送」，比不写更糟）并返回 `null`，调用方此时用 `patchLiveOrderStatus(tid, dfStatus)` 乐观值兜底。批量用 `Promise.allSettled` 并发回查，不串行。**不要**改成 fire-and-forget 后台异步——前端会在缓存更新前刷新列表，看到的还是旧状态
+- **支持修改商品数量**：弹窗每个 SKU 卡片带数量输入框（1-999，默认原数量，改动后提示「原 N」），提交时 `num` 随 items 上报。后端以 detail 清单按 id 匹配，`num` **取客户端值**（id/oid/sysOid 仍以服务端为准），非 `Number.isInteger` 或越界返回 400。方果 `saveProduct` 的 `orderItems[].num` 即数量，改动会同步到方果订单并影响材料费（日结按方果流水结算，无需额外处理）
 - 前端：`src/components/merchant-code-dialog.tsx`（960px 弹窗，按 SKU 行编辑材质/颜色/型号/图号，材质→颜色/型号双重级联，全部为可搜索下拉 `combo-select.tsx`）；材质/颜色/型号**只允许从候选选择**（`combo-select.tsx` 的 `allowFreeInput` 默认关闭），仅**图号**放开自定义输入（方果存在未收录图号，需手工填）；仅 pending/decoded 状态显示入口
 
 **方果状态映射**（dfStatus: 0待整理 1待推送 2已反审 3工厂待审 4生产中 5已打包；deliverTime 有值→shipped）：
@@ -191,7 +192,7 @@
 | GET | /api/orders | 订单列表（实时透传；参数 page/pageSize/status/keyword/days=1\|3\|7） | 是 |
 | POST | /api/orders/[id]/push | 单条推单（id=方果tid；校验归属/df状态/配额） | 是 |
 | GET | /api/orders/[id]/merchant-code | 改码弹窗数据（订单SKU行 + 材质/颜色/型号/图号选项） | 是 |
-| POST | /api/orders/[id]/merchant-code | 保存商家编码（body: {items:[{id,materialCode,colorCode,modelCode,pictureCode}]}） | 是 |
+| POST | /api/orders/[id]/merchant-code | 保存商家编码 + 商品数量（body: {items:[{id,num,materialCode,colorCode,modelCode,pictureCode}]}；num 可选 1-999，不传沿用原数量） | 是 |
 | POST | /api/orders/batch-push | 批量推单（body: {order_nos: string[]}） | 是 |
 | POST | /api/orders/[id]/cancel-push | 取消推送（id=方果tid；仅 dfStatus=3 工厂待审可取消；同步删除 push_records：未结算不计费、已结算由下次日结自动补退 0.5） | 是 |
 | GET | /api/orders/today-cost | 今日花费（当天账期实时汇总，口径复用 buildUserLedger；今日推单流水未同步时按 push_records 兜底 0.5 服务费） | 是 |
@@ -228,6 +229,8 @@
 
 ### LiveOrder 关键字段
 order_no（=tid，前端行主键）、sys_tid、platform、platform_desc、order_type_desc、status、decode_status、df_status、product_name、product_image、spec、merchant_code、quantity、price、pay_time、deliver_time、tracking_no、logistics_company、store_name、factory_id、buyer_remark、shop_remark（**无收件人字段**：方果 detail 接口不返回 receiver，Temu 全托管不提供）
+
+**`items: LiveOrderItem[]`（多 SKU 明细）**：`{ id, title, spec, image, merchant_code, num, price }`，来自方果 detail 的 `orderItems`，套装单/多件单会有 2~3 条。**订单列表按 items 展开成多行**：订单级列（勾选/序号/店铺/状态/付款时间/物流/操作）用 `rowSpan` 合并只在首行渲染，商品信息与数量逐 SKU 一行；首行额外显示「N 件商品」角标。`product_name`/`spec`/`merchant_code` 仍取首个 SKU，`quantity` 为 `Σ num` 合计。
 
 ## 账号体系（自建账号密码）
 

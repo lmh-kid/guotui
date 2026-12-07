@@ -14,6 +14,16 @@ import {
  * - detail 并发度 8，单窗口最多拉 500 单（tidList 上限保护）
  */
 
+export interface LiveOrderItem {
+  id: string;
+  title: string;
+  spec: string | null;
+  image: string | null;
+  merchant_code: string | null;
+  num: number;
+  price: string; // 单价
+}
+
 export interface LiveOrder {
   order_no: string; // 方果平台订单号 tid（同时作为前端行主键）
   sys_tid: string;
@@ -38,6 +48,8 @@ export interface LiveOrder {
   factory_id: string | null;
   buyer_remark: string;
   shop_remark: string | null;
+  /** 商品明细（套装/多件单 2~3 条），列表页按此展开多行 */
+  items: LiveOrderItem[];
 }
 
 interface CacheEntry {
@@ -60,6 +72,16 @@ function mapDetailToLiveOrder(detail: FangguoOrderDetail): LiveOrder {
   const quantity = items.reduce((s, i) => s + (i.num ?? 1), 0);
   const totalPrice = items.reduce((s, i) => s + (i.price ?? 0) * (i.num ?? 1), 0);
   const trackingItem = items.find((i) => i.logisticsOrderNum);
+
+  const liveItems: LiveOrderItem[] = items.map((i) => ({
+    id: String(i.id ?? ""),
+    title: i.title ?? "",
+    spec: i.skuPropertiesName ?? null,
+    image: i.merchandisePicPath || null,
+    merchant_code: i.shopMappingSku || null,
+    num: i.num ?? 1,
+    price: (i.price ?? 0).toFixed(2),
+  }));
 
   return {
     order_no: detail.tid,
@@ -85,6 +107,20 @@ function mapDetailToLiveOrder(detail: FangguoOrderDetail): LiveOrder {
     factory_id: detail.factoryId != null ? String(detail.factoryId) : null,
     buyer_remark: detail.buyerRemark ?? "",
     shop_remark: detail.shopRemark ?? null,
+    items:
+      liveItems.length > 0
+        ? liveItems
+        : [
+            {
+              id: detail.tid,
+              title: firstItem?.title ?? "（无商品信息）",
+              spec: firstItem?.skuPropertiesName ?? null,
+              image: firstItem?.merchandisePicPath || null,
+              merchant_code: firstItem?.shopMappingSku || null,
+              num: quantity || 1,
+              price: totalPrice.toFixed(2),
+            },
+          ],
   };
 }
 

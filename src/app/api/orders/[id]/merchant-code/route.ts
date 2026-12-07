@@ -157,7 +157,7 @@ export async function GET(
       id: it.id,
       oid: it.oid,
       sysOid: it.sysOid,
-      num: it.num,
+      num: itemNum,
       title: it.title,
       spec: it.skuPropertiesName ?? null,
       image: it.merchandisePicPath || null,
@@ -197,7 +197,7 @@ export async function POST(
 ) {
   const { id: tid } = await params;
 
-  let body: { items?: Array<{ id?: string; materialCode?: string; colorCode?: string; modelCode?: string; pictureCode?: string }> };
+  let body: { items?: Array<{ id?: string; num?: number; materialCode?: string; colorCode?: string; modelCode?: string; pictureCode?: string }> };
   try {
     body = await req.json();
   } catch {
@@ -213,7 +213,7 @@ export async function POST(
   if (!result.ok) return result.response;
   const detail = result.detail;
 
-  // 以服务端 detail 的商品清单为准（id/oid/sysOid/num 不信任客户端），逐项匹配用户提交的四要素
+  // 以服务端 detail 的商品清单为准（id/oid/sysOid 不信任客户端），逐项匹配用户提交的四要素
   const detailItems = detail.orderItems ?? [];
   const byClient = new Map(clientItems.map((c) => [String(c.id ?? ""), c]));
 
@@ -232,6 +232,15 @@ export async function POST(
     const colorCode = String(c?.colorCode ?? "").trim();
     const modelCode = String(c?.modelCode ?? "").trim();
     const pictureCode = String(c?.pictureCode ?? "").trim();
+
+    // 数量：客户端可调整（1-999 整数），未传则沿用订单原数量
+    const itemNum = c?.num === undefined || c?.num === null ? it.num : Number(c.num);
+    if (!Number.isInteger(itemNum) || itemNum < 1 || itemNum > 999) {
+      return NextResponse.json(
+        { error: `商品「${(it.title || it.id).slice(0, 20)}…」数量无效（需为 1-999 的整数）` },
+        { status: 400 }
+      );
+    }
 
     const missingFields: string[] = [];
     if (!materialCode) missingFields.push("材质");
