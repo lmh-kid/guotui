@@ -198,12 +198,24 @@ export async function fetchFangguoOrderDetail(tid: string): Promise<FangguoOrder
   return callApi<FangguoOrderDetail>("GET", "/order/detail", { query: { tid } });
 }
 
-/** 推单（批量） */
+/**
+ * 推单（批量）
+ *
+ * 注意：方果「code=0」只代表接口调用成功，业务是否真的推单成功要看 data。
+ * data=false 表示方果侧未推送成功（订单被占用/工厂未接收/状态已变更等），
+ * 必须抛错，否则调用方会误判成功并写入 push_records（导致白计费 0.5 元）。
+ */
 export async function pushFangguoOrders(orderNoList: string[]): Promise<boolean> {
   const data = await callApi<boolean>("POST", "/order/push", {
     body: { orderNoList },
   });
-  return data === true;
+  if (data === false) {
+    throw new FangguoApiError(
+      "方果返回推单未成功（data=false），订单可能已被处理、状态已变更或工厂未接收",
+      -2
+    );
+  }
+  return true;
 }
 
 /** 取消推送（仅工厂待审 dfStatus=3） */
@@ -211,7 +223,13 @@ export async function cancelFangguoPush(tidStrs: string): Promise<boolean> {
   const data = await callApi<boolean>("POST", "/order/cancelPush", {
     body: { tidStrs },
   });
-  return data === true;
+  if (data === false) {
+    throw new FangguoApiError(
+      "方果返回取消推送未成功（data=false），订单可能已进入生产环节",
+      -2
+    );
+  }
+  return true;
 }
 
 /** 验证 API KEY 有效性（拉店铺列表试探） */

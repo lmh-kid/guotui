@@ -110,10 +110,11 @@ export async function POST(
       billing: newBilling,
     });
   } catch (err: unknown) {
+    console.error(`[OrderPush] 推单异常 tid=${tid}:`, err);
     if (err instanceof FangguoApiError) {
       return NextResponse.json({ error: err.message }, { status: 502 });
     }
     const message = err instanceof Error ? err.message : "推单失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: `推单失败：${message}` }, { status: 500 });
   }
 }

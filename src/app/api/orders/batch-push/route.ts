@@ -59,29 +59,55 @@ export async function POST(req: NextRequest) {
     );
 
     const pushable: string[] = [];
-    let skipped = 0;
-    const notOwned: string[] = [];
+    const skipDetail = {
+      notPushable: [] as string[], // 方果状态不是「待推送」
+      voided: [] as string[], // 平台侧交易关闭/已作废
+      notOwned: [] as string[], // 不属于本人店铺
+      fetchFailed: [] as string[], // 方果详情拉取失败（可能是订单不存在/接口异常）
+    };
 
-    for (const d of details) {
+    order_nos.forEach((tid, index) => {
+      const d = details[index];
       if (d.status !== "fulfilled") {
-        skipped += 1; // 详情拉取失败
-        continue;
+        skipDetail.fetchFailed.push(tid);
+        return;
       }
       const detail = d.value;
       if (!shopSet.has(detail.storeName ?? "")) {
-        notOwned.push(detail.tid);
-        continue;
+        skipDetail.notOwned.push(detail.tid);
+        return;
       }
-      if (detail.dfStatus === 1 && !isVoidedOrder(detail)) {
+      if (isVoidedOrder(detail)) {
+        skipDetail.voided.push(detail.tid);
+        return;
+      }
+      if (detail.dfStatus === 1) {
         pushable.push(detail.tid);
       } else {
-        skipped += 1; // 非待推送状态，或已作废（平台交易关闭）
+        skipDetail.notPushable.push(detail.tid);
       }
-    }
+    });
+
+    const skipped = Object.values(skipDetail).reduce((sum, arr) => sum + arr.length, 0);
 
     if (pushable.length === 0) {
+      const parts: string[] = [];
+      if (skipDetail.notPushable.length > 0) {
+        parts.push(`${skipDetail.notPushable.length} 单状态非「待推送」`);
+      }
+      if (skipDetail.voided.length > 0) {
+        parts.push(`${skipDetail.voided.length} 单平台已交易关闭/作废`);
+      }
+      if (skipDetail.fetchFailed.length > 0) {
+        parts.push(`${skipDetail.fetchFailed.length} 单方果详情拉取失败`);
+      }
+      if (skipDetail.notOwned.length > 0) {
+        parts.push(`${skipDetail.notOwned.length} 单不属于您的店铺`);
+      }
+      const reason = parts.length > 0 ? parts.join("，") : "订单状态已变更";
+      console.error("[BatchPush] 无可推送订单:", JSON.stringify(skipDetail));
       return NextResponse.json(
-        { error: `没有可推送的订单（仅方果「待推送」状态可推，跳过 ${skipped} 单）` },
+        { error: `没有可推送的订单：${reason}`, skipDetail },
         { status: 400 }
       );
     }
@@ -120,20 +146,24 @@ export async function POST(req: NextRequest) {
 
     const newBilling = await getPushBillingStats(user.id);
 
+    const skippedText = skipped > 0 ? `，跳过 ${skipped} 单` : "";
+
     return NextResponse.json({
       success: true,
-      message: `成功推送 ${pushable.length} 单（费用 ¥${(pushable.length * PUSH_FEE).toFixed(2)} 将于次日日结算；今日已推 ${newBilling.todayPushed} 单）`,
+      message: `成功推送 ${pushable.length} 单${skippedText}（费用 ¥${(pushable.length * PUSH_FEE).toFixed(2)} 将于次日日结算；今日已推 ${newBilling.todayPushed} 单）`,
       pushedCount: pushable.length,
       recordedCount: recorded,
       skippedCount: skipped,
+      skipDetail,
       stateSyncing,
       billing: newBilling,
     });
   } catch (err: unknown) {
+    console.error("[BatchPush] 推单异常:", err);
     if (err instanceof FangguoApiError) {
       return NextResponse.json({ error: err.message }, { status: 502 });
     }
     const message = err instanceof Error ? err.message : "批量推单失败";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: `推单失败：${message}` }, { status: 500 });
   }
 }

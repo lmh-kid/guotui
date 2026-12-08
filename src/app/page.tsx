@@ -221,14 +221,19 @@ export default function OrdersPage() {
     }
     setActionLoading('push');
     try {
-      const result = await apiRequest<{ success: boolean; message: string; stateSyncing?: number }>(
-        '/api/orders/batch-push',
-        {
-          method: 'POST',
-          body: JSON.stringify({ order_nos: orderNos }),
-        }
-      );
+      const result = await apiRequest<{
+        success: boolean;
+        message: string;
+        stateSyncing?: number;
+        skippedCount?: number;
+      }>('/api/orders/batch-push', {
+        method: 'POST',
+        body: JSON.stringify({ order_nos: orderNos }),
+      });
       toast.success(result.message);
+      if (result.skippedCount && result.skippedCount > 0) {
+        toast.warning(`有 ${result.skippedCount} 单未推送（状态非待推送/平台已作废/不属于您的店铺）`);
+      }
       if (result.stateSyncing && result.stateSyncing > 0) {
         toast.info(`其中 ${result.stateSyncing} 单方果状态同步中，列表稍后自动校正`);
       }
@@ -237,8 +242,11 @@ export default function OrdersPage() {
       fetchOrders();
       fetchTodayCost();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : '推单失败';
-      toast.error(message);
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : '推单失败，请稍后重试；若持续失败请联系管理员';
+      toast.error(message, { duration: 8000 });
     } finally {
       setActionLoading(null);
     }
@@ -262,8 +270,11 @@ export default function OrdersPage() {
       fetchOrders();
       fetchTodayCost();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : '取消推送失败';
-      toast.error(message);
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : '取消推送失败，请稍后重试；若持续失败请联系管理员';
+      toast.error(message, { duration: 8000 });
     } finally {
       setActionLoading(null);
     }
