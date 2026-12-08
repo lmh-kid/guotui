@@ -235,6 +235,14 @@ order_no（=tid，前端行主键）、sys_tid、platform、platform_desc、orde
 
 **`items: LiveOrderItem[]`（多 SKU 明细）**：`{ id, title, spec, image, merchant_code, num, price }`，来自方果 detail 的 `orderItems`，套装单/多件单会有 2~3 条。**订单列表按 items 展开成多行**：订单级列（勾选/序号/店铺/状态/付款时间/物流/操作）用 `rowSpan` 合并只在首行渲染，商品信息与数量逐 SKU 一行；首行额外显示「N 件商品」角标。`product_name`/`spec`/`merchant_code` 仍取首个 SKU，`quantity` 为 `Σ num` 合计。
 
+### JIT 订单判定（Temu 全托管备货模式）
+- Temu 全托管只有两种备货模式：**VMI（普通备货，先备货入仓后出单）** 与 **JIT（紧急备货/预售，先出单后生产，需 24 小时内发货）**
+- 方果 openapi 无独立 JIT 字段：`orderType` 在 40 单实测中恒为 `0`（不可用），detail 无任何含 `jit` 的字段；**唯一判据是 `platformOrderTypeDesc`**（`orderType` 之外唯一区分字段）
+- 实测取值分布（近 7 天 40 单）：`TEMU全托-紧急备货单` 26 单 / `TEMU全托-普通备货单` 14 单，`platform` 恒为 `25`
+- 判定规则：`/JIT|紧急备货/i.test(order_type_desc)` → JIT（兼容方果将来改文案为「JIT备货单」）
+- 前端展示：订单信息列首行标签区，平台 Badge 之后追加蓝色 Tag「JIT」（`bg-blue-50 text-blue-600 border-blue-200`），普通备货单不展示；仅首 SKU 行渲染避免多行重复
+- 相关代码：`src/lib/fangguo-live.ts:91`（映射 `platformOrderTypeDesc → order_type_desc`）、`src/app/page.tsx` 的 `isJitOrder()`
+
 ## 账号体系（自建账号密码）
 
 - **纯账号登录**：用户使用账号名（如 `admin`、`test`）+ 密码登录，无邮箱概念，无邮箱映射（旧 `@guotui.local` 映射已废弃）
