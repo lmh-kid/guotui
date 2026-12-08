@@ -57,8 +57,6 @@ interface Order {
   store_name: string;
   factory_id: string | null;
   buyer_remark: string;
-  /** 平台侧状态（如「待发货」「待接单」「交易关闭」），用于推送前置判断 */
-  outer_status_desc?: string | null;
   /** 商品明细（套装/多件单 2~3 条），列表按每条 SKU 展开成多行 */
   items?: Array<{
     id: string;
@@ -194,11 +192,7 @@ export default function OrdersPage() {
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  // 平台「待接单」的 Temu 备货单方果会拒绝推送（异步任务里失败，接口仍返回成功），
-  // 因此列表上直接判为不可推，避免用户点了才失败
-  const isPendingAccept = (o: Order) => (o.outer_status_desc ?? '').includes('待接单');
-  const isPushable = (o: Order) =>
-    o.df_status === 1 && o.status !== 'voided' && !isPendingAccept(o);
+  const isPushable = (o: Order) => o.df_status === 1 && o.status !== 'voided';
   // 改码（含改数量）仅限方果未推单阶段：dfStatus 0 待整理 / 2 已反审 / 1 待推送；
   // 3 工厂待审、4 生产中、5 已打包、已发货 一律不可改（方果侧拒绝）
   const isCodeEditable = (o: Order) =>
@@ -582,17 +576,7 @@ export default function OrdersPage() {
                                 </div>
                               </TableCell>
                               <TableCell rowSpan={rowSpan} className="align-top">
-                                <div className="space-y-1">
-                                  <Badge className={statusInfo.className}>{statusInfo.label}</Badge>
-                                  {order.outer_status_desc && (
-                                    <div
-                                      className="text-xs text-gray-500 whitespace-nowrap"
-                                      title="电商平台侧状态（如「待发货」），来自方果 detail 的 outerOrderStatusDesc。注意：它不是方果内部的「待接单/已接单」状态，两者是不同维度，能否推送以实际推送结果为准"
-                                    >
-                                      平台：{order.outer_status_desc}
-                                    </div>
-                                  )}
-                                </div>
+                                <Badge className={statusInfo.className}>{statusInfo.label}</Badge>
                               </TableCell>
                               <TableCell rowSpan={rowSpan} className="text-sm text-gray-600 align-top">
                                 {order.pay_time ? new Date(order.pay_time).toLocaleString('zh-CN', {
@@ -636,14 +620,6 @@ export default function OrdersPage() {
                                       )}
                                       推送
                                     </Button>
-                                  )}
-                                  {isPendingAccept(order) && (
-                                    <span
-                                      className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 whitespace-nowrap"
-                                      title="方果不允许推送「待接单」状态的 Temu 备货单，需等仓库接单（状态变为「待发货」）后再推"
-                                    >
-                                      平台待接单
-                                    </span>
                                   )}
                                   {isCodeEditable(order) && (
                                     <Button

@@ -153,7 +153,7 @@
 - 型号与材质联动：材质选项来自 OpenAPI 材质接口；**选材质后型号下拉只展示该材质在方果启用的型号**（材质级快照 ∪ 商品库聚合补漏，后端 `mergeMaterialModelMap` 合并），不再追加全量兜底（追加会让用户看到该材质根本用不了的型号）；仅当该材质方果未配型号时才回退全量；当前已选的历史型号始终保留在候选首位，避免回显空白；统一自然排序（`naturalCompare`，90X200 排在 100X200 前）；切换材质时若当前型号不在新候选中则清空重选
 - 保存后调 `refreshLiveOrder(tid)` 刷新实时缓存使改动即时生效（改码需要等方果 detail 真正变更，这里保留重试等待）
 - **写操作后同步回查再返回，且回查结果是唯一成功判据（2026-12-08 修正）**：方果推单是**异步任务**，`/order/push` 返回 `code=0` 仅代表任务已创建，任务实际执行失败时接口仍返回成功（实测：「待接单」状态的 Temu 备货单被拒绝，方果后台显示「全部执行失败」，而接口此刻并不报错）。因此推单 / 批量推单 / 取消推送成功后**同步** `await refreshLiveOrder(tid, 期望dfStatus)` 回查（**3 次 × 3 秒**，9 秒窗口，覆盖方果 detail 2~8 秒落库延迟），**只有回查到 `dfStatus === 3` 才算推单成功**；回查不到时返回 400「推单未生效…请到方果后台『订单推送』任务结果中查看失败原因」，**绝不做乐观兜底**（旧实现用 `patchLiveOrderStatus` 把状态改写成「已推单」并报成功，等于把真实失败伪装成成功）。批量用 `Promise.allSettled` 并发回查，分 `confirmed` / `notConfirmed`；**计费顺序为「先确认生效、再 recordPushes」**，推单失败不产生 0.5 元服务费
-- **平台「待接单」前置拦截（2026-12-08）**：`outerOrderStatusDesc` 含「待接单」的 Temu 备货单方果不允许推送（异步任务失败，接口不报错），因此在推单前用 `isPendingAcceptOrder(detail)` 直接拦截（单条返回 400、批量归入 `skipDetail.pendingAccept`），前端对应订单不显示「推送」按钮、改为展示「平台待接单」标签。注意该状态不能并入 `isVoidedOrder`——它只是暂时不可推，仓库接单后平台状态变为「待发货」即可正常推送
+- **平台「待接单」前置拦截（2026-12-08）**：`outerOrderStatusDesc` 含「待接单」的 Temu 备货单方果不允许推送（异步任务失败，接口不报错），因此在推单前用 `isPendingAcceptOrder(detail)` 直接拦截（单条返回 400、批量归入 `skipDetail.pendingAccept`）。**注意：openapi 的 `outerOrderStatusDesc` 是电商平台状态（如「待发货」），并不返回方果内部的「待接单/已接单」状态，因此该拦截实际几乎不会命中，仅保留作服务端防御；前端不做预判（曾短暂展示「平台：待发货」，因误导已移除）**。注意该状态不能并入 `isVoidedOrder`——它只是暂时不可推，仓库接单后平台状态变为「待发货」即可正常推送
 - **推单错误提示链路（2026-12-08）**：`pushFangguoOrders` / `cancelFangguoPush` 遇 `data === false` 抛 `FangguoApiError`（不再忽略返回值）；`api-request.ts` 先取文本再解析，后端返回 HTML（Next 错误页/反代 502）时给出可读提示而非 `Unexpected token '<'`；批量跳过原因细分为 `notPushable` / `voided` / `pendingAccept` / `notOwned` / `fetchFailed` 并在 `skipDetail` 返回
 - **支持修改商品数量**：弹窗每个 SKU 卡片带数量输入框（1-999，默认原数量，改动后提示「原 N」），提交时 `num` 随 items 上报。后端以 detail 清单按 id 匹配，`num` **取客户端值**（id/oid/sysOid 仍以服务端为准），非 `Number.isInteger` 或越界返回 400。方果 `saveProduct` 的 `orderItems[].num` 即数量，改动会同步到方果订单并影响材料费（日结按方果流水结算，无需额外处理）
 - 前端：`src/components/merchant-code-dialog.tsx`（960px 弹窗，按 SKU 行编辑材质/颜色/型号/图号，材质→颜色/型号双重级联，全部为可搜索下拉 `combo-select.tsx`）；材质/颜色/型号**只允许从候选选择**（`combo-select.tsx` 的 `allowFreeInput` 默认关闭），仅**图号**放开自定义输入（方果存在未收录图号，需手工填）；仅 `dfStatus ∈ {0,2,1}`（待整理/已反审/待推送）且未作废、未发货的订单显示入口并允许提交；**已推单(3)/生产中(4)/已打包(5)/已发货 方果侧一律拒绝修改**，前端 `isCodeEditable()` 与后端 `[0,1,2].includes(dfStatus)` 双重拦截
@@ -231,7 +231,7 @@
 ```
 
 ### LiveOrder 关键字段
-order_no（=tid，前端行主键）、sys_tid、platform、platform_desc、order_type_desc、status、decode_status、df_status、**outer_status_desc（平台侧状态，如「待发货」「待接单」「交易关闭」，列表状态列以「平台：xxx」展示，「待接单」标琥珀色）**、product_name、product_image、spec、merchant_code、quantity、price、pay_time、deliver_time、tracking_no、logistics_company、store_name、factory_id、buyer_remark、shop_remark（**无收件人字段**：方果 detail 接口不返回 receiver，Temu 全托管不提供）
+order_no（=tid，前端行主键）、sys_tid、platform、platform_desc、order_type_desc、status、decode_status、df_status、**outer_status_desc（平台侧状态，如「待发货」「交易关闭」，注意：这是电商平台状态，≠ 方果内部「待接单/已接单」状态，openapi 拿不到后者，故前端不展示）**、product_name、product_image、spec、merchant_code、quantity、price、pay_time、deliver_time、tracking_no、logistics_company、store_name、factory_id、buyer_remark、shop_remark（**无收件人字段**：方果 detail 接口不返回 receiver，Temu 全托管不提供）
 
 **`items: LiveOrderItem[]`（多 SKU 明细）**：`{ id, title, spec, image, merchant_code, num, price }`，来自方果 detail 的 `orderItems`，套装单/多件单会有 2~3 条。**订单列表按 items 展开成多行**：订单级列（勾选/序号/店铺/状态/付款时间/物流/操作）用 `rowSpan` 合并只在首行渲染，商品信息与数量逐 SKU 一行；首行额外显示「N 件商品」角标。`product_name`/`spec`/`merchant_code` 仍取首个 SKU，`quantity` 为 `Σ num` 合计。
 
