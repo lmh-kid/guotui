@@ -68,12 +68,18 @@ function Invoke-Ssh {
     param([string]$Target, [string]$Command)
     Write-Host "  ssh $DockerUser@$Target > $Command" -ForegroundColor DarkGray
     if ($DryRun) { return }
-    $out = ssh $SshOpt "$DockerUser@$Target" $Command 2>&1
-    if ($LASTEXITCODE -ne 0) {
+    $maxAttempts = 4
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        $out = ssh $SshOpt "$DockerUser@$Target" $Command 2>&1
+        if ($LASTEXITCODE -eq 0) { return $out }
+        if ($LASTEXITCODE -eq 255 -and $attempt -lt $maxAttempts) {
+            Write-Host "    连接失败(exit=255)，5 秒后第 $($attempt + 1) 次重试..." -ForegroundColor Yellow
+            Start-Sleep -Seconds 5
+            continue
+        }
         $out | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
-        throw "ssh 执行失败（exit=$LASTEXITCODE）：$Command"
+        throw "ssh 执行失败：exit=$LASTEXITCODE，$Command"
     }
-    return $out
 }
 
 $DeployTarget = if ($Env -eq 'test') { $TestServer } else { $ProdServer }
