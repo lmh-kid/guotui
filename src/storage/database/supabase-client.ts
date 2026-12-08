@@ -84,6 +84,43 @@ function getSupabaseServiceRoleKey(): string | undefined {
   return process.env.COZE_SUPABASE_SERVICE_ROLE_KEY;
 }
 
+/**
+ * Supabase 请求的网络层重试。
+ *
+ * 背景：沙箱/容器出网偶发抖动时，连接阶段会直接抛
+ * `TypeError: fetch failed` + `ConnectTimeoutError (UND_ERR_CONNECT_TIMEOUT)`，
+ * 表现为登录失败、列表加载失败等，但重试即可恢复。这里只对「连接未建立」类
+ * 错误做退避重试（请求尚未送达服务端，不会造成重复写入）。
+ */
+const RETRIABLE_NETWORK_ERROR =
+  /fetch failed|ConnectTimeout|UND_ERR_CONNECT|UND_ERR_SOCKET|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|other side closed/i;
+
+function withNetworkRetry(
+  baseFetch: typeof globalThis.fetch,
+  maxAttempts = 3
+): typeof globalThis.fetch {
+  const wrapped = async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        return await baseFetch(input, init);
+      } catch (error) {
+        lastError = error;
+        const message =
+          error instanceof Error
+            ? `${error.message} ${String((error as { cause?: unknown }).cause ?? '')}`
+            : String(error);
+        if (!RETRIABLE_NETWORK_ERROR.test(message) || attempt === maxAttempts - 1) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+      }
+    }
+    throw lastError;
+  };
+  return wrapped as typeof globalThis.fetch;
+}
+
 interface SupabaseGlobalOptions {
   headers?: Record<string, string>;
   fetch?: typeof globalThis.fetch;
@@ -104,14 +141,16 @@ function getSupabaseClient(token?: string): SupabaseClient {
   if (token) {
     globalOptions.headers = { Authorization: `Bearer ${token}` };
   }
+  let baseFetch: typeof globalThis.fetch | undefined;
   try {
     const buffer = getReportBuffer();
     if (buffer) {
-      globalOptions.fetch = createWrappedFetch(buffer, 'supabase');
+      baseFetch = createWrappedFetch(buffer, 'supabase');
     }
   } catch {
     // Silent — reporting setup failure should not block client creation
   }
+  globalOptions.fetch = withNetworkRetry(baseFetch ?? globalThis.fetch);
 
   return createClient(url, key, {
     global: globalOptions,
