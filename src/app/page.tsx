@@ -582,7 +582,21 @@ export default function OrdersPage() {
                                 </div>
                               </TableCell>
                               <TableCell rowSpan={rowSpan} className="align-top">
-                                <Badge className={statusInfo.className}>{statusInfo.label}</Badge>
+                                <div className="space-y-1">
+                                  <Badge className={statusInfo.className}>{statusInfo.label}</Badge>
+                                  {order.outer_status_desc && (
+                                    <div
+                                      className={
+                                        isPendingAccept(order)
+                                          ? 'text-xs font-medium text-amber-700 whitespace-nowrap'
+                                          : 'text-xs text-gray-500 whitespace-nowrap'
+                                      }
+                                      title="平台侧订单状态（来自方果），「待接单」的 Temu 备货单方果不允许推送"
+                                    >
+                                      平台：{order.outer_status_desc}
+                                    </div>
+                                  )}
+                                </div>
                               </TableCell>
                               <TableCell rowSpan={rowSpan} className="text-sm text-gray-600 align-top">
                                 {order.pay_time ? new Date(order.pay_time).toLocaleString('zh-CN', {

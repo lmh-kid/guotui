@@ -231,7 +231,7 @@
 ```
 
 ### LiveOrder 关键字段
-order_no（=tid，前端行主键）、sys_tid、platform、platform_desc、order_type_desc、status、decode_status、df_status、product_name、product_image、spec、merchant_code、quantity、price、pay_time、deliver_time、tracking_no、logistics_company、store_name、factory_id、buyer_remark、shop_remark（**无收件人字段**：方果 detail 接口不返回 receiver，Temu 全托管不提供）
+order_no（=tid，前端行主键）、sys_tid、platform、platform_desc、order_type_desc、status、decode_status、df_status、**outer_status_desc（平台侧状态，如「待发货」「待接单」「交易关闭」，列表状态列以「平台：xxx」展示，「待接单」标琥珀色）**、product_name、product_image、spec、merchant_code、quantity、price、pay_time、deliver_time、tracking_no、logistics_company、store_name、factory_id、buyer_remark、shop_remark（**无收件人字段**：方果 detail 接口不返回 receiver，Temu 全托管不提供）
 
 **`items: LiveOrderItem[]`（多 SKU 明细）**：`{ id, title, spec, image, merchant_code, num, price }`，来自方果 detail 的 `orderItems`，套装单/多件单会有 2~3 条。**订单列表按 items 展开成多行**：订单级列（勾选/序号/店铺/状态/付款时间/物流/操作）用 `rowSpan` 合并只在首行渲染，商品信息与数量逐 SKU 一行；首行额外显示「N 件商品」角标。`product_name`/`spec`/`merchant_code` 仍取首个 SKU，`quantity` 为 `Σ num` 合计。
 
