@@ -586,12 +586,8 @@ export default function OrdersPage() {
                                   <Badge className={statusInfo.className}>{statusInfo.label}</Badge>
                                   {order.outer_status_desc && (
                                     <div
-                                      className={
-                                        isPendingAccept(order)
-                                          ? 'text-xs font-medium text-amber-700 whitespace-nowrap'
-                                          : 'text-xs text-gray-500 whitespace-nowrap'
-                                      }
-                                      title="平台侧订单状态（来自方果），「待接单」的 Temu 备货单方果不允许推送"
+                                      className="text-xs text-gray-500 whitespace-nowrap"
+                                      title="电商平台侧状态（如「待发货」），来自方果 detail 的 outerOrderStatusDesc。注意：它不是方果内部的「待接单/已接单」状态，两者是不同维度，能否推送以实际推送结果为准"
                                     >
                                       平台：{order.outer_status_desc}
                                     </div>
