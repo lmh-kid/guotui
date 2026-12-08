@@ -31,7 +31,18 @@ export async function POST(request: NextRequest) {
     // 无论账号是否存在，报错统一，避免账号枚举
     if (queryError) {
       console.error('[Auth Login] 查询账号失败:', queryError);
-      return NextResponse.json({ error: '登录失败，请稍后重试' }, { status: 500 });
+      const detail = `${queryError.message ?? ''} ${String(
+        (queryError as { details?: unknown }).details ?? ''
+      )}`;
+      const isNetwork = /fetch failed|ConnectTimeout|UND_ERR|ECONNRESET|ETIMEDOUT/i.test(detail);
+      return NextResponse.json(
+        {
+          error: isNetwork
+            ? '数据库连接超时，请稍后重试（如持续失败请联系管理员）'
+            : '登录失败，请稍后重试',
+        },
+        { status: isNetwork ? 503 : 500 }
+      );
     }
     if (!authAccount) {
       return NextResponse.json({ error: '账号或密码错误' }, { status: 401 });

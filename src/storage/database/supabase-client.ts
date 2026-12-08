@@ -93,7 +93,10 @@ function getSupabaseServiceRoleKey(): string | undefined {
  * 错误做退避重试（请求尚未送达服务端，不会造成重复写入）。
  */
 const RETRIABLE_NETWORK_ERROR =
-  /fetch failed|ConnectTimeout|UND_ERR_CONNECT|UND_ERR_SOCKET|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|other side closed/i;
+  /fetch failed|UND_ERR_CONNECT|UND_ERR_SOCKET|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|socket hang up|other side closed/i;
+
+/** 连接超时类错误不重试：已经等满超时窗口，再重试只会让用户干等更久 */
+const TIMEOUT_NETWORK_ERROR = /ConnectTimeout|ETIMEDOUT|timeout/i;
 
 function withNetworkRetry(
   baseFetch: typeof globalThis.fetch,
@@ -110,7 +113,9 @@ function withNetworkRetry(
           error instanceof Error
             ? `${error.message} ${String((error as { cause?: unknown }).cause ?? '')}`
             : String(error);
-        if (!RETRIABLE_NETWORK_ERROR.test(message) || attempt === maxAttempts - 1) {
+        const shouldRetry =
+          RETRIABLE_NETWORK_ERROR.test(message) && !TIMEOUT_NETWORK_ERROR.test(message);
+        if (!shouldRetry || attempt === maxAttempts - 1) {
           throw error;
         }
         await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
