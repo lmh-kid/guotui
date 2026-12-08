@@ -98,7 +98,7 @@ async function validateEditableOrder(
     return {
       ok: false,
       response: NextResponse.json(
-        { error: `订单状态为「${statusText[detail.dfStatus] ?? detail.dfStatus}」，仅待整理/待推送状态可修改商家编码` },
+        { error: `订单状态为「${statusText[detail.dfStatus] ?? detail.dfStatus}」，仅待整理/待推送状态可修改商家编码与数量（已推单、生产中、已打包、已发货均不可改）` },
         { status: 400 }
       ),
     };

@@ -193,6 +193,10 @@ export default function OrdersPage() {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const isPushable = (o: Order) => o.df_status === 1 && o.status !== 'voided';
+  // 改码（含改数量）仅限方果未推单阶段：dfStatus 0 待整理 / 2 已反审 / 1 待推送；
+  // 3 工厂待审、4 生产中、5 已打包、已发货 一律不可改（方果侧拒绝）
+  const isCodeEditable = (o: Order) =>
+    [0, 1, 2].includes(o.df_status) && o.status !== 'voided';
 
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
@@ -604,12 +608,13 @@ export default function OrdersPage() {
                                       推送
                                     </Button>
                                   )}
-                                  {(order.status === 'pending' || order.status === 'decoded') && (
+                                  {isCodeEditable(order) && (
                                     <Button
                                       variant="outline"
                                       size="sm"
                                       onClick={() => setCodeEditOrder(order.order_no)}
                                       disabled={actionLoading !== null}
+                                      title="修改商家编码 / 商品数量（已推单、生产中、已打包、已发货不可改）"
                                     >
                                       <Pencil className="w-4 h-4 mr-1" />
                                       改码

@@ -154,7 +154,7 @@
 - 保存后调 `refreshLiveOrder(tid)` 刷新实时缓存使改动即时生效（改码需要等方果 detail 真正变更，这里保留重试等待）
 - **写操作后同步回查再返回（2026-11-29，前端 loading 等待）**：推单 / 批量推单 / 取消推送成功后**同步** `await refreshLiveOrder(tid, 期望dfStatus)` 回查方果真实状态（重试 **3 次 × 3 秒**，共 9 秒窗口，覆盖方果 detail 2~8 秒落库延迟），查完才返回响应；前端按钮 loading 一直转到拿到结果，随后 `fetchOrders()` 刷新列表。响应体带 `stateSyncing`（单推/取消为 boolean，批量为其未确认条数），前端据此额外 toast「状态同步中」。`refreshLiveOrder` **未确认到期望状态时不写缓存**（写回旧状态会让列表退回「待推送」，比不写更糟）并返回 `null`，调用方此时用 `patchLiveOrderStatus(tid, dfStatus)` 乐观值兜底。批量用 `Promise.allSettled` 并发回查，不串行。**不要**改成 fire-and-forget 后台异步——前端会在缓存更新前刷新列表，看到的还是旧状态
 - **支持修改商品数量**：弹窗每个 SKU 卡片带数量输入框（1-999，默认原数量，改动后提示「原 N」），提交时 `num` 随 items 上报。后端以 detail 清单按 id 匹配，`num` **取客户端值**（id/oid/sysOid 仍以服务端为准），非 `Number.isInteger` 或越界返回 400。方果 `saveProduct` 的 `orderItems[].num` 即数量，改动会同步到方果订单并影响材料费（日结按方果流水结算，无需额外处理）
-- 前端：`src/components/merchant-code-dialog.tsx`（960px 弹窗，按 SKU 行编辑材质/颜色/型号/图号，材质→颜色/型号双重级联，全部为可搜索下拉 `combo-select.tsx`）；材质/颜色/型号**只允许从候选选择**（`combo-select.tsx` 的 `allowFreeInput` 默认关闭），仅**图号**放开自定义输入（方果存在未收录图号，需手工填）；仅 pending/decoded 状态显示入口
+- 前端：`src/components/merchant-code-dialog.tsx`（960px 弹窗，按 SKU 行编辑材质/颜色/型号/图号，材质→颜色/型号双重级联，全部为可搜索下拉 `combo-select.tsx`）；材质/颜色/型号**只允许从候选选择**（`combo-select.tsx` 的 `allowFreeInput` 默认关闭），仅**图号**放开自定义输入（方果存在未收录图号，需手工填）；仅 `dfStatus ∈ {0,2,1}`（待整理/已反审/待推送）且未作废、未发货的订单显示入口并允许提交；**已推单(3)/生产中(4)/已打包(5)/已发货 方果侧一律拒绝修改**，前端 `isCodeEditable()` 与后端 `[0,1,2].includes(dfStatus)` 双重拦截
 
 **方果状态映射**（dfStatus: 0待整理 1待推送 2已反审 3工厂待审 4生产中 5已打包；deliverTime 有值→shipped）：
 - 0/2 → status=pending；1 → decoded；3 → pushed；4/5 → production
