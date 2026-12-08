@@ -209,6 +209,7 @@
 | POST | /api/admin/fangguo/config | 保存/验证方果 API KEY | 管理员 |
 | GET | /api/admin/fangguo/shops | 方果店铺列表（含分配状态） | 管理员 |
 | POST | /api/admin/fangguo/assign | 店铺分配/取消分配 | 管理员 |
+| GET | /api/health | 运行时健康检查（DB 连通性 + 耗时，无需鉴权） | 否 |
 | GET | /api/supabase-config | 获取 Supabase 配置 | 否 |
 | GET | /api/images | 图片列表（实时读群晖；参数 category；返回 dirExists/categories/files） | 是 |
 | POST | /api/images/mkdir | 创建用户 NAS 目录（body: {category?}） | 是 |
