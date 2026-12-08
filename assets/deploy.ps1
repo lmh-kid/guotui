@@ -57,7 +57,7 @@ param(
 # 原生命令（git/ssh）的 stderr 在 Stop 模式下会被当成终止错误，这里用 Continue + 显式 $LASTEXITCODE 检查
 $ErrorActionPreference = 'Continue'
 # -n 禁用 stdin，BatchMode 禁止任何交互提示（避免后台执行时挂起）
-$SshOpt = @('-n', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'ConnectTimeout=15')
+$SshOpt = @('-n', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'ConnectTimeout=30', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8')
 
 function Write-Step($msg) { Write-Host "`n=== $msg ===" -ForegroundColor Cyan }
 function Write-Ok($msg) { Write-Host "  [OK] $msg" -ForegroundColor Green }
