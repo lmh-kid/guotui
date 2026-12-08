@@ -19,6 +19,17 @@ const nextConfig: NextConfig = {
     }
     return config;
   },
+  // 本地开发代理：扣子托管的 Supabase 只在平台内网可达，本地直连必然超时。
+  // 设 LOCAL_API_PROXY_TARGET=https://<预览域名> 后，本地 next dev 只跑前端，
+  // /api/* 全部转发到线上实例，从而复用同一份数据库（登录态 x-session 自动透传）。
+  async rewrites() {
+    const target = process.env.LOCAL_API_PROXY_TARGET?.replace(/\/+$/, '');
+    if (!target) return [];
+    return [
+      { source: '/api/:path*', destination: `${target}/api/:path*` },
+      { source: '/supabase-config', destination: `${target}/supabase-config` },
+    ];
+  },
   allowedDevOrigins: ['*.dev.coze.site'],
   images: {
     remotePatterns: [
