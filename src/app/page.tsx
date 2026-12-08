@@ -196,6 +196,7 @@ export default function OrdersPage() {
   // Temu 全托管备货模式：紧急备货单 = JIT（先出单后生产，需 24h 内发货）；普通备货单 = VMI 现货
   // 方果 openapi 无独立 JIT 字段（orderType 恒为 0），判据只能是 platformOrderTypeDesc
   const isJitOrder = (o: Order) => /JIT|紧急备货/i.test(o.order_type_desc ?? '');
+  const isVmiOrder = (o: Order) => /VMI|普通备货/i.test(o.order_type_desc ?? '');
   // 改码（含改数量）仅限方果未推单阶段：dfStatus 0 待整理 / 2 已反审 / 1 待推送；
   // 3 工厂待审、4 生产中、5 已打包、已发货 一律不可改（方果侧拒绝）
   const isCodeEditable = (o: Order) =>
@@ -542,9 +543,18 @@ export default function OrdersPage() {
                                     {isJitOrder(order) && (
                                       <Badge
                                         className="text-xs font-normal bg-blue-50 text-blue-600 border border-blue-200 hover:bg-blue-50"
-                                        title="JIT 备货单：买家下单后才生产发货，需在 24 小时内发货（普通备货单为 VMI 现货模式）"
+                                        title="JIT 备货单：买家下单后才生产发货，需在 24 小时内发货（紧急备货）"
                                       >
                                         JIT
+                                      </Badge>
+                                    )}
+                                    {isVmiOrder(order) && (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-xs font-normal text-gray-500 bg-gray-50"
+                                        title="VMI 备货单：先备货入仓、出单后从仓库直接发货（普通备货）"
+                                      >
+                                        VMI
                                       </Badge>
                                     )}
                                     <span className="text-xs text-gray-400 font-mono">{order.order_no}</span>
