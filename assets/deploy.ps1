@@ -143,7 +143,7 @@ if ($SkipBuild) {
 
 # ---------- 4. 推送镜像 ----------
 Write-Step '4/7 推送镜像到仓库'
-if ($SkipPush -and -not $SkipBuild) { Write-Warn2 '-SkipPush 已置位，跳过推送（目标机将拉不到新镜像）' }
+if ($SkipBuild) { Write-Warn2 '-SkipBuild 模式下未构建新镜像，跳过镜像推送' }
 else {
     Invoke-Ssh $BuildServer "set -e; /root/push-image.sh --image $Image --tag $Tag $NetFlag" | ForEach-Object { Write-Ok $_ }
 }
@@ -178,9 +178,9 @@ if (-not $NeedWrite) {
 Write-Step '6/7 重建容器'
 Invoke-Ssh $DeployTarget "set -e; mkdir -p $RuntimeDir; docker inspect -f '{{.Config.Image}}' $ContainerName > $RuntimeDir/.last_good_image 2>/dev/null || true"
 $RunCmd = "set -e; " +
+    "/root/pull-image.sh --tag $Tag $NetFlag; " +
     "docker stop $ContainerName >/dev/null 2>&1 || true; " +
     "docker rm $ContainerName >/dev/null 2>&1 || true; " +
-    "/root/pull-image.sh --tag $Tag $NetFlag; " +
     "docker rm -f $ContainerName >/dev/null 2>&1 || true; " +
     "docker run -d --name $ContainerName " +
     "--restart unless-stopped " +
