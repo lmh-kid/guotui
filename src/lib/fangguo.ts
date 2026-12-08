@@ -550,6 +550,24 @@ export function isVoidedOrder(detail: {
   return mapDfStatusToOrderStatus(detail).status === "voided";
 }
 
+/**
+ * 是否为「平台待接单」订单（方果侧不允许推送）
+ *
+ * 实测：方果推单任务对 `outerOrderStatusDesc = 待接单` 的 Temu 备货单会直接拒绝，
+ * 失败原因「【待接单】状态的Temu备货单不允许推送」，且该失败发生在异步任务里，
+ * `/order/push` 接口本身仍返回成功，只能事后回查才发现。
+ * 因此推单前用 detail 的平台状态做前置拦截，避免用户点了才失败。
+ *
+ * 注意：不要把这个状态并入 isVoidedOrder——它只是暂时不可推，
+ * 仓库接单后平台状态变为「待发货」即可正常推送。
+ */
+export function isPendingAcceptOrder(detail: {
+  outerOrderStatusDesc?: string | null;
+}): boolean {
+  const desc = detail.outerOrderStatusDesc ?? "";
+  return desc.includes("待接单");
+}
+
 /** 方果平台编码 → 果推平台标识 */
 export function mapPlatformCode(platform: number, platformDesc?: string): string {
   const desc = platformDesc ?? "";

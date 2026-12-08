@@ -152,13 +152,15 @@
 - fgapp 同族接口（登录态：`Bearer <token>` + `tenant-id` header）：`combobox/materials`（材质，响应 `data` 直接是数组）、`combobox/colors`（颜色）、`combobox/pics`（图号）、`combobox/models`（全局型号库 112 条）、`combobox/modelsV3`（材质+颜色下已配置型号）
 - 型号与材质联动：材质选项来自 OpenAPI 材质接口；**选材质后型号下拉只展示该材质在方果启用的型号**（材质级快照 ∪ 商品库聚合补漏，后端 `mergeMaterialModelMap` 合并），不再追加全量兜底（追加会让用户看到该材质根本用不了的型号）；仅当该材质方果未配型号时才回退全量；当前已选的历史型号始终保留在候选首位，避免回显空白；统一自然排序（`naturalCompare`，90X200 排在 100X200 前）；切换材质时若当前型号不在新候选中则清空重选
 - 保存后调 `refreshLiveOrder(tid)` 刷新实时缓存使改动即时生效（改码需要等方果 detail 真正变更，这里保留重试等待）
-- **写操作后同步回查再返回（2026-11-29，前端 loading 等待）**：推单 / 批量推单 / 取消推送成功后**同步** `await refreshLiveOrder(tid, 期望dfStatus)` 回查方果真实状态（重试 **3 次 × 3 秒**，共 9 秒窗口，覆盖方果 detail 2~8 秒落库延迟），查完才返回响应；前端按钮 loading 一直转到拿到结果，随后 `fetchOrders()` 刷新列表。响应体带 `stateSyncing`（单推/取消为 boolean，批量为其未确认条数），前端据此额外 toast「状态同步中」。`refreshLiveOrder` **未确认到期望状态时不写缓存**（写回旧状态会让列表退回「待推送」，比不写更糟）并返回 `null`，调用方此时用 `patchLiveOrderStatus(tid, dfStatus)` 乐观值兜底。批量用 `Promise.allSettled` 并发回查，不串行。**不要**改成 fire-and-forget 后台异步——前端会在缓存更新前刷新列表，看到的还是旧状态
+- **写操作后同步回查再返回，且回查结果是唯一成功判据（2026-12-08 修正）**：方果推单是**异步任务**，`/order/push` 返回 `code=0` 仅代表任务已创建，任务实际执行失败时接口仍返回成功（实测：「待接单」状态的 Temu 备货单被拒绝，方果后台显示「全部执行失败」，而接口此刻并不报错）。因此推单 / 批量推单 / 取消推送成功后**同步** `await refreshLiveOrder(tid, 期望dfStatus)` 回查（**3 次 × 3 秒**，9 秒窗口，覆盖方果 detail 2~8 秒落库延迟），**只有回查到 `dfStatus === 3` 才算推单成功**；回查不到时返回 400「推单未生效…请到方果后台『订单推送』任务结果中查看失败原因」，**绝不做乐观兜底**（旧实现用 `patchLiveOrderStatus` 把状态改写成「已推单」并报成功，等于把真实失败伪装成成功）。批量用 `Promise.allSettled` 并发回查，分 `confirmed` / `notConfirmed`；**计费顺序为「先确认生效、再 recordPushes」**，推单失败不产生 0.5 元服务费
+- **平台「待接单」前置拦截（2026-12-08）**：`outerOrderStatusDesc` 含「待接单」的 Temu 备货单方果不允许推送（异步任务失败，接口不报错），因此在推单前用 `isPendingAcceptOrder(detail)` 直接拦截（单条返回 400、批量归入 `skipDetail.pendingAccept`），前端对应订单不显示「推送」按钮、改为展示「平台待接单」标签。注意该状态不能并入 `isVoidedOrder`——它只是暂时不可推，仓库接单后平台状态变为「待发货」即可正常推送
+- **推单错误提示链路（2026-12-08）**：`pushFangguoOrders` / `cancelFangguoPush` 遇 `data === false` 抛 `FangguoApiError`（不再忽略返回值）；`api-request.ts` 先取文本再解析，后端返回 HTML（Next 错误页/反代 502）时给出可读提示而非 `Unexpected token '<'`；批量跳过原因细分为 `notPushable` / `voided` / `pendingAccept` / `notOwned` / `fetchFailed` 并在 `skipDetail` 返回
 - **支持修改商品数量**：弹窗每个 SKU 卡片带数量输入框（1-999，默认原数量，改动后提示「原 N」），提交时 `num` 随 items 上报。后端以 detail 清单按 id 匹配，`num` **取客户端值**（id/oid/sysOid 仍以服务端为准），非 `Number.isInteger` 或越界返回 400。方果 `saveProduct` 的 `orderItems[].num` 即数量，改动会同步到方果订单并影响材料费（日结按方果流水结算，无需额外处理）
 - 前端：`src/components/merchant-code-dialog.tsx`（960px 弹窗，按 SKU 行编辑材质/颜色/型号/图号，材质→颜色/型号双重级联，全部为可搜索下拉 `combo-select.tsx`）；材质/颜色/型号**只允许从候选选择**（`combo-select.tsx` 的 `allowFreeInput` 默认关闭），仅**图号**放开自定义输入（方果存在未收录图号，需手工填）；仅 `dfStatus ∈ {0,2,1}`（待整理/已反审/待推送）且未作废、未发货的订单显示入口并允许提交；**已推单(3)/生产中(4)/已打包(5)/已发货 方果侧一律拒绝修改**，前端 `isCodeEditable()` 与后端 `[0,1,2].includes(dfStatus)` 双重拦截
 
 **方果状态映射**（dfStatus: 0待整理 1待推送 2已反审 3工厂待审 4生产中 5已打包；deliverTime 有值→shipped）：
 - 0/2 → status=pending；1 → decoded；3 → pushed；4/5 → production
-- 推单校验：仅 df_status=1 可推，推送成功后置 df_status=3 并记录 push_records
+- 推单校验：仅 df_status=1 可推，推送成功后置 df_status=3 并记录 push_records；`outerOrderStatusDesc` 含「待接单」的 Temu 备货单方果拒绝推送，需前置拦截（`isPendingAcceptOrder`）
 - 取消推送：仅 df_status=3（工厂待审/已推单）可取消（方果 `POST /order/cancelPush`，参数 tidStrs），取消后回到 df_status=1 待推送；4 生产中 / 5 已打包工厂已接单，方果侧不允许撤回
 
 **平台码**：25=Temu全托管，125/225/325/525=Temu半托管分区 → `temu`；其他按 platformDesc 文本匹配

@@ -57,6 +57,8 @@ interface Order {
   store_name: string;
   factory_id: string | null;
   buyer_remark: string;
+  /** 平台侧状态（如「待发货」「待接单」「交易关闭」），用于推送前置判断 */
+  outer_status_desc?: string | null;
   /** 商品明细（套装/多件单 2~3 条），列表按每条 SKU 展开成多行 */
   items?: Array<{
     id: string;
@@ -192,7 +194,11 @@ export default function OrdersPage() {
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  const isPushable = (o: Order) => o.df_status === 1 && o.status !== 'voided';
+  // 平台「待接单」的 Temu 备货单方果会拒绝推送（异步任务里失败，接口仍返回成功），
+  // 因此列表上直接判为不可推，避免用户点了才失败
+  const isPendingAccept = (o: Order) => (o.outer_status_desc ?? '').includes('待接单');
+  const isPushable = (o: Order) =>
+    o.df_status === 1 && o.status !== 'voided' && !isPendingAccept(o);
   // 改码（含改数量）仅限方果未推单阶段：dfStatus 0 待整理 / 2 已反审 / 1 待推送；
   // 3 工厂待审、4 生产中、5 已打包、已发货 一律不可改（方果侧拒绝）
   const isCodeEditable = (o: Order) =>
@@ -620,6 +626,14 @@ export default function OrdersPage() {
                                       )}
                                       推送
                                     </Button>
+                                  )}
+                                  {isPendingAccept(order) && (
+                                    <span
+                                      className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 whitespace-nowrap"
+                                      title="方果不允许推送「待接单」状态的 Temu 备货单，需等仓库接单（状态变为「待发货」）后再推"
+                                    >
+                                      平台待接单
+                                    </span>
                                   )}
                                   {isCodeEditable(order) && (
                                     <Button

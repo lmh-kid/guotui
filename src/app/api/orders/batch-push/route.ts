@@ -4,6 +4,7 @@ import {
   pushFangguoOrders,
   fetchFangguoOrderDetail,
   isVoidedOrder,
+  isPendingAcceptOrder,
   FangguoApiError,
 } from "@/lib/fangguo";
 import {
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
     const skipDetail = {
       notPushable: [] as string[], // 方果状态不是「待推送」
       voided: [] as string[], // 平台侧交易关闭/已作废
+      pendingAccept: [] as string[], // 平台「待接单」，方果拒绝推送
       notOwned: [] as string[], // 不属于本人店铺
       fetchFailed: [] as string[], // 方果详情拉取失败（可能是订单不存在/接口异常）
     };
@@ -81,6 +83,11 @@ export async function POST(req: NextRequest) {
         skipDetail.voided.push(detail.tid);
         return;
       }
+      // 平台「待接单」：方果会在异步任务里拒绝，接口本身却返回成功，必须前置拦截
+      if (isPendingAcceptOrder(detail)) {
+        skipDetail.pendingAccept.push(detail.tid);
+        return;
+      }
       if (detail.dfStatus === 1) {
         pushable.push(detail.tid);
       } else {
@@ -92,6 +99,9 @@ export async function POST(req: NextRequest) {
 
     if (pushable.length === 0) {
       const parts: string[] = [];
+      if (skipDetail.pendingAccept.length > 0) {
+        parts.push(`${skipDetail.pendingAccept.length} 单平台「待接单」（方果不允许推送，需等仓库接单）`);
+      }
       if (skipDetail.notPushable.length > 0) {
         parts.push(`${skipDetail.notPushable.length} 单状态非「待推送」`);
       }

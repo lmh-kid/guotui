@@ -4,6 +4,7 @@ import {
   pushFangguoOrders,
   fetchFangguoOrderDetail,
   isVoidedOrder,
+  isPendingAcceptOrder,
   FangguoApiError,
 } from "@/lib/fangguo";
 import { getPushBillingStats, recordPushes, getUserShopNames } from "@/lib/push-billing";
@@ -56,6 +57,18 @@ export async function POST(
     if (isVoidedOrder(detail)) {
       return NextResponse.json(
         { error: `订单已作废（平台状态「${detail.outerOrderStatusDesc || "交易关闭"}」），无法推送` },
+        { status: 400 }
+      );
+    }
+
+    // 3.6 平台「待接单」拦截
+    // 方果对「待接单」状态的 Temu 备货单会在异步任务里拒绝，而 /order/push 接口本身返回成功，
+    // 只能事后回查才发现。这里前置拦截，用户不用点了才失败。
+    if (isPendingAcceptOrder(detail)) {
+      return NextResponse.json(
+        {
+          error: `该订单平台状态为「${detail.outerOrderStatusDesc}」，方果不允许推送「待接单」状态的 Temu 备货单，请等仓库接单（状态变为「待发货」）后再推送`,
+        },
         { status: 400 }
       );
     }
