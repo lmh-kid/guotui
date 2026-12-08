@@ -157,7 +157,7 @@ export async function GET(
       id: it.id,
       oid: it.oid,
       sysOid: it.sysOid,
-      num: itemNum,
+      num: it.num,
       title: it.title,
       spec: it.skuPropertiesName ?? null,
       image: it.merchandisePicPath || null,
@@ -258,7 +258,7 @@ export async function POST(
       id: it.id,
       oid: it.oid,
       sysOid: it.sysOid,
-      num: it.num,
+      num: itemNum, // 数量以客户端为准（已校验 1-999），其余字段仍以服务端 detail 为准
       materialCode,
       colorCode,
       modelCode,
