@@ -8,7 +8,7 @@ import {
 } from "@/lib/fangguo";
 import { getPushBillingStats, recordPushes, getUserShopNames } from "@/lib/push-billing";
 import { PUSH_FEE } from "@/lib/billing";
-import { patchLiveOrderStatus, refreshLiveOrder } from "@/lib/fangguo-live";
+import { refreshLiveOrder } from "@/lib/fangguo-live";
 
 /**
  * 单条订单推单（实时透传，订单不落库）
@@ -93,20 +93,32 @@ export async function POST(
       return NextResponse.json({ error: `方果推单失败: ${msg}` }, { status: 400 });
     }
 
-    // 6. 记录推单（日结算依据）
-    await recordPushes(user.id, [tid]);
-
-    // 7. 同步回查方果真实状态（最多 3 次 × 3 秒），查完再返回，前端 loading 等结果后刷新列表
-    //    9 秒窗口内方果仍未落库时用乐观值兜底，避免列表退回「待推送」
+    // 6. 同步回查方果真实状态：方果推单是异步任务，接口返回成功 ≠ 实际推单成功
+    //    （例：平台「待接单」状态的 Temu 备货单会被方果拒绝，但 /order/push 本身仍返回 code=0）
+    //    因此以「detail 的 dfStatus 变为 3（工厂待审）」作为唯一成功判据，未确认即判失败，
+    //    绝不做乐观兜底——否则会出现「我方提示成功、方果侧实际失败」的误导。
     const fresh = await refreshLiveOrder(tid, 3);
-    if (!fresh) patchLiveOrderStatus(tid, 3);
+    if (!fresh) {
+      console.error(`[OrderPush] 推单未生效 tid=${tid}：方果 detail 未变更为待工厂审核状态`);
+      return NextResponse.json(
+        {
+          error:
+            "推单未生效：方果侧订单状态未变更为「已推单」。常见原因是订单处于「待接单」等不允许推送的状态，请到方果后台「订单推送」任务结果中查看失败原因后重试。",
+          tid,
+        },
+        { status: 400 }
+      );
+    }
+
+    // 7. 仅在确认推单生效后才记录计费（避免未推成功却产生 0.5 元服务费）
+    await recordPushes(user.id, [tid]);
 
     const newBilling = await getPushBillingStats(user.id);
 
     return NextResponse.json({
       success: true,
       message: `推单成功（今日已推 ${newBilling.todayPushed} 单，费用 ¥${(newBilling.todayPushed * PUSH_FEE).toFixed(2)} 将于次日结算）`,
-      stateSyncing: !fresh,
+      stateSyncing: false,
       billing: newBilling,
     });
   } catch (err: unknown) {

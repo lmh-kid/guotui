@@ -224,8 +224,8 @@ export default function OrdersPage() {
       const result = await apiRequest<{
         success: boolean;
         message: string;
-        stateSyncing?: number;
         skippedCount?: number;
+        notConfirmed?: string[];
       }>('/api/orders/batch-push', {
         method: 'POST',
         body: JSON.stringify({ order_nos: orderNos }),
@@ -234,8 +234,10 @@ export default function OrdersPage() {
       if (result.skippedCount && result.skippedCount > 0) {
         toast.warning(`有 ${result.skippedCount} 单未推送（状态非待推送/平台已作废/不属于您的店铺）`);
       }
-      if (result.stateSyncing && result.stateSyncing > 0) {
-        toast.info(`其中 ${result.stateSyncing} 单方果状态同步中，列表稍后自动校正`);
+      if (result.notConfirmed && result.notConfirmed.length > 0) {
+        toast.warning(`有 ${result.notConfirmed.length} 单推单未生效，请到方果后台查看失败原因`, {
+          duration: 8000,
+        });
       }
       window.dispatchEvent(new Event('balance-updated'));
       setSelectedNos([]);

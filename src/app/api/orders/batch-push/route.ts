@@ -12,7 +12,7 @@ import {
   getUserShopNames,
 } from "@/lib/push-billing";
 import { PUSH_FEE } from "@/lib/billing";
-import { patchLiveOrderStatus, refreshLiveOrder } from "@/lib/fangguo-live";
+import { refreshLiveOrder } from "@/lib/fangguo-live";
 
 /**
  * 批量订单推单（实时透传，订单不落库）
@@ -130,32 +130,55 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `方果推单失败: ${msg}` }, { status: 400 });
     }
 
-    // 6. 记录推单（日结算依据）
-    const recorded = await recordPushes(user.id, pushable);
-
-    // 批量：并发同步回查方果真实状态（最多 3 次 × 3 秒），全部查完再返回，
-    // 前端 loading 等结果后刷新列表；9 秒内仍未落库的用乐观值兜底
+    // 6. 并发回查方果真实状态：方果推单是异步任务，接口返回成功 ≠ 实际推单成功
+    //    （例：平台「待接单」状态的 Temu 备货单会被方果拒绝，但 /order/push 本身仍返回 code=0）
+    //    因此以「detail 的 dfStatus 变为 3（工厂待审）」作为唯一成功判据，未确认即判失败，
+    //    不做乐观兜底——否则会出现「我方提示成功、方果侧实际全部失败」的误导。
     const targets = pushable.slice(0, 50);
     const settled = await Promise.allSettled(targets.map((tid) => refreshLiveOrder(tid, 3)));
-    let stateSyncing = 0;
+    const confirmed: string[] = [];
+    const notConfirmed: string[] = [];
     settled.forEach((r, i) => {
-      if (r.status === "fulfilled" && r.value) return;
-      patchLiveOrderStatus(targets[i], 3);
-      stateSyncing += 1;
+      if (r.status === "fulfilled" && r.value && r.value.df_status === 3) {
+        confirmed.push(targets[i]);
+      } else {
+        notConfirmed.push(targets[i]);
+      }
     });
+    // 超过 50 单的部分不做逐单回查（避免超长等待），按已提交处理
+    const unverified = pushable.slice(50);
+
+    if (confirmed.length === 0) {
+      console.error("[BatchPush] 推单未生效:", JSON.stringify(notConfirmed));
+      return NextResponse.json(
+        {
+          error: `推单未生效：${notConfirmed.length} 单方果侧状态未变更为「已推单」。常见原因是订单处于「待接单」等不允许推送的状态，请到方果后台「订单推送」任务结果中查看失败原因后重试。`,
+          notConfirmed,
+        },
+        { status: 400 }
+      );
+    }
+
+    // 7. 仅对确认生效的订单记账（避免未推成功却产生 0.5 元服务费）
+    const billedTids = [...confirmed, ...unverified];
+    const recorded = await recordPushes(user.id, billedTids);
 
     const newBilling = await getPushBillingStats(user.id);
 
     const skippedText = skipped > 0 ? `，跳过 ${skipped} 单` : "";
+    const failedText =
+      notConfirmed.length > 0
+        ? `，${notConfirmed.length} 单未生效（方果侧状态未变更，请在方果后台查看失败原因）`
+        : "";
 
     return NextResponse.json({
       success: true,
-      message: `成功推送 ${pushable.length} 单${skippedText}（费用 ¥${(pushable.length * PUSH_FEE).toFixed(2)} 将于次日日结算；今日已推 ${newBilling.todayPushed} 单）`,
-      pushedCount: pushable.length,
+      message: `成功推送 ${billedTids.length} 单${skippedText}${failedText}（费用 ¥${(billedTids.length * PUSH_FEE).toFixed(2)} 将于次日日结算；今日已推 ${newBilling.todayPushed} 单）`,
+      pushedCount: billedTids.length,
       recordedCount: recorded,
       skippedCount: skipped,
       skipDetail,
-      stateSyncing,
+      notConfirmed,
       billing: newBilling,
     });
   } catch (err: unknown) {
